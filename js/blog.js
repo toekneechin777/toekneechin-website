@@ -77,6 +77,19 @@ function markdownToHtml(md) {
     return `<pre><code>${escaped}</code></pre>`;
   });
 
+  // Math ($$display$$ and $inline$): stash before other transforms mangle it.
+  // Inline math can't start/end with whitespace or be followed by a digit,
+  // so prose like "$5 and $10" is left alone.
+  const math = [];
+  html = html.replace(
+    /(<pre>[\s\S]*?<\/pre>|`[^`]+`)|\$\$([\s\S]+?)\$\$|\$([^\s$](?:[^$\n]*?[^\s$])?)\$(?!\d)/g,
+    (m, code, display, inline) => {
+      if (code) return code;
+      math.push({ tex: display ?? inline, displayMode: display !== undefined });
+      return `\u0000M${math.length - 1}\u0000`;
+    }
+  );
+
   // Escape remaining HTML
   html = html.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -143,7 +156,18 @@ function markdownToHtml(md) {
     })
     .join("\n");
 
+  html = html.replace(/\u0000M(\d+)\u0000/g, (m, i) => renderMath(math[i]));
+
   return html;
+}
+
+/** Render a TeX snippet with KaTeX, falling back to the raw source. */
+function renderMath({ tex, displayMode }) {
+  if (window.katex) {
+    return katex.renderToString(tex.trim(), { displayMode, throwOnError: false });
+  }
+  const escaped = tex.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return displayMode ? `$$${escaped}$$` : `$${escaped}$`;
 }
 
 /** Format date string nicely. */

@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How a GPU Multiplies Matrices — Interactive Notebook</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="header">
+      <div class="header-top">
+        <div>
+          <p class="eyebrow">Study Notes · CUDA SGEMM (FP32)</p>
+          <h1>How a GPU actually multiplies two big matrices</h1>
+        </div>
+        <label class="analogy-toggle" title="Switch labels between pure GPU terms and Overcooked kitchen metaphors">
+          <input type="checkbox" id="toggle-analogy" checked />
+          <span class="toggle-track"><span class="toggle-thumb"></span></span>
+          <span class="toggle-text">Overcooked analogy</span>
+        </label>
+      </div>
+      <p class="lede" id="header-lede"></p>
+
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="flow" role="tab" aria-selected="true">
+          1. Big picture &amp; data movement
+        </button>
+        <button class="tab" data-tab="sm" role="tab" aria-selected="false">
+          2. Zoom inside one SM (4 SMSPs)
+        </button>
+        <button class="tab" data-tab="latency" role="tab" aria-selected="false">
+          3. Latency hiding &amp; occupancy
+        </button>
+      </nav>
+    </header>
+
+    <!-- ==================== TAB 1: BIG PICTURE & DATA MOVEMENT ==================== -->
+    <section id="tab-flow" class="tab-panel active">
+      <div class="callout-strip" id="analogy-legend"></div>
+
+      <div class="toolbar">
+        <div class="mode-pills" id="mode-selector">
+          <button class="pill" data-mode="naive">v1 · Naive (no shared memory)</button>
+          <button class="pill" data-mode="smem">v2 · Shared memory tiling</button>
+          <button class="pill active" data-mode="register">v3 · Register tiling (2D)</button>
+        </div>
+
+        <div class="playback">
+          <button id="btn-play" class="btn primary">Play</button>
+          <button id="btn-step" class="btn">Step →</button>
+          <button id="btn-reset" class="btn">Reset</button>
+          <label class="speed">
+            Speed <input id="speed-slider" type="range" min="0.5" max="2.5" step="0.1" value="1.0" />
+          </label>
+        </div>
+      </div>
+
+      <div class="canvas-card">
+        <div class="card-bar">
+          <div>
+            <span class="step-tag" id="phase-badge">STEP 0</span>
+            <strong id="phase-title">Ready</strong>
+          </div>
+          <span class="hint">Click any block in <strong>C</strong> to pick a different subproblem</span>
+        </div>
+
+        <canvas id="flow-canvas" width="960" height="745"></canvas>
+
+        <div class="caption">
+          <p class="caption-main" id="narration-what"></p>
+          <p class="caption-sub" id="narration-why"></p>
+        </div>
+      </div>
+
+      <!-- Exact traffic table -->
+      <div class="note-card stack-gap">
+        <h2>Exact traffic for one <code>32×32</code> output block (<code>K = 32</code>, 4 tiles of <code>BK = 8</code>)</h2>
+        <p class="note-sub">
+          All three versions compute the <strong>exact same 32,768 FMAs</strong> (<code>32×32×32</code>) and write the same <code>1,024</code> floats to <code>C</code>. Only memory traffic changes.
+        </p>
+
+        <table class="stats-table">
+          <thead>
+            <tr>
+              <th>Metric (so far)</th>
+              <th>Count</th>
+              <th>What it means</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>K-tile progress</td>
+              <td class="num" id="m-kstep">0 / 4</td>
+              <td id="m-block">Block (1, 2) → SM 2</td>
+            </tr>
+            <tr>
+              <td>Global load requests <span class="muted">(A + B)</span></td>
+              <td class="num col-hbm" id="m-hbm">0</td>
+              <td id="m-hbm-note">Issued to HBM/L2</td>
+            </tr>
+            <tr>
+              <td>Shared memory reads <span class="muted">(As + Bs)</span></td>
+              <td class="num col-smem" id="m-smem">0</td>
+              <td id="m-smem-note">On-SM SRAM reads</td>
+            </tr>
+            <tr>
+              <td>Math done <span class="muted">(FP32 FMAs)</span></td>
+              <td class="num col-reg" id="m-fma">0</td>
+              <td><code>a * b + acc</code></td>
+            </tr>
+            <tr>
+              <td>Global reuse</td>
+              <td class="num" id="m-reuse-hbm">—</td>
+              <td>FMAs per global load</td>
+            </tr>
+            <tr>
+              <td>SMEM reuse</td>
+              <td class="num" id="m-reuse-smem">—</td>
+              <td>FMAs per SMEM read</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <p class="footnote" id="m-footnote"></p>
+      </div>
+
+      <!-- Full-width line-by-line annotated CUDA code -->
+      <div class="note-card">
+        <div class="code-header">
+          <div>
+            <h2>CUDA code — line-by-line walkthrough</h2>
+            <p class="note-sub" style="margin-bottom: 0;">
+              Highlighted rows match the current animation step. Read left (CUDA C++) alongside right (what the hardware actually does).
+            </p>
+          </div>
+          <span class="step-tag" id="code-mode-tag">v3 · Register Tiling</span>
+        </div>
+        <div class="annotated-code" id="code-box"></div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: ZOOM INSIDE ONE SM ==================== -->
+    <section id="tab-sm" class="tab-panel">
+      <div class="toolbar">
+        <div class="mode-pills" id="kinner-selector">
+          <button class="pill active" data-ki="0">inner k = 0</button>
+          <button class="pill" data-ki="1">inner k = 1</button>
+          <button class="pill" data-ki="2">inner k = 2</button>
+          <button class="pill" data-ki="3">inner k = 3</button>
+        </div>
+        <div class="playback">
+          <button id="btn-sm-play" class="btn primary">Animate k loop</button>
+          <span class="hint">Click any <code>T(r, c)</code> square on the left to trace its exact SMEM → Register reads</span>
+        </div>
+      </div>
+
+      <div class="canvas-card">
+        <div class="card-bar">
+          <div>
+            <span class="step-tag">INSIDE 1 SM</span>
+            <strong id="sm-card-title">Why a Thread Block lives on one SM — while Warps run on its 4 SMSPs</strong>
+          </div>
+          <span class="hint">Scaled diagram: 4 threads shown per warp (real warp = 32 threads)</span>
+        </div>
+
+        <canvas id="sm-canvas" width="960" height="600"></canvas>
+
+        <div class="caption">
+          <p class="caption-main" id="sm-narration-what"></p>
+          <p class="caption-sub" id="sm-narration-why"></p>
+        </div>
+      </div>
+
+      <div class="below-grid">
+        <div class="note-card">
+          <h2>The outer-product trick (why register tiling is huge)</h2>
+          <p class="prose">
+            Suppose each thread computes a <code>TM × TN</code> patch of <code>C</code> (in Sean Zhang's final kernel, <code>8 × 8 = 64</code> outputs per thread).
+            On each tick of the inner <code>k</code> loop, the thread only reads:
+          </p>
+          <ul class="plain-list">
+            <li><code>a_frag[TM]</code> — <strong>TM</strong> floats from <code>As</code> (one vertical slice)</li>
+            <li><code>b_frag[TN]</code> — <strong>TN</strong> floats from <code>Bs</code> (one horizontal slice)</li>
+          </ul>
+          <p class="prose">
+            From just <code>TM + TN</code> SMEM reads, it multiplies every pair <code>a_frag[m] * b_frag[n]</code> to get <strong><code>TM × TN</code> FMAs</strong> purely inside its own registers.
+            For <code>8 × 8</code>: read <strong>16</strong> floats from SMEM, do <strong>64</strong> FMAs — a <strong>4× drop</strong> in SMEM traffic (or <strong>8×</strong> fewer SMEM reads per FMA than the 1-output-per-thread kernel!).
+          </p>
+        </div>
+
+        <div class="note-card">
+          <h2>Why transpose <code>As</code> in shared memory?</h2>
+          <p class="prose">
+            Normally <code>A</code> is row-major, so <code>As[BM][BK]</code> puts elements of the same row next to each other.
+            But in the inner loop, for a fixed <code>k</code>, a thread wants a <strong>column</strong> of <code>As</code> (<code>TM</code> consecutive rows at column <code>k</code>). Those elements are <code>BK</code> floats apart — strided, so you can't grab 4 at once with <code>float4</code>.
+          </p>
+          <p class="prose">
+            By storing <code>As</code> transposed as <code>As[BK][BM]</code> while copying from HBM, those <code>TM</code> floats sit side-by-side in SMEM. Now both <code>a_frag</code> and <code>b_frag</code> use wide 128-bit loads cleanly.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: LATENCY HIDING & OCCUPANCY ==================== -->
+    <section id="tab-latency" class="tab-panel">
+      <div class="toolbar">
+        <div class="mode-pills" id="warps-selector">
+          <button class="pill" data-warps="1">1 warp / SMSP (low occupancy)</button>
+          <button class="pill" data-warps="2">2 warps / SMSP</button>
+          <button class="pill active" data-warps="4">4 warps / SMSP (hides latency)</button>
+        </div>
+        <div class="playback">
+          <button id="btn-lat-play" class="btn primary">Pause</button>
+          <button id="btn-lat-reset" class="btn">Reset</button>
+        </div>
+      </div>
+
+      <div class="canvas-card">
+        <div class="card-bar">
+          <div>
+            <span class="step-tag">WARP SCHEDULER</span>
+            <strong id="lat-card-title">How an SMSP hides slow memory trips by switching warps in 0 cycles</strong>
+          </div>
+          <span class="hint">Scaled toy timeline (7-cycle wait stands in for ~400-cycle HBM fetch)</span>
+        </div>
+
+        <canvas id="latency-canvas" width="960" height="450"></canvas>
+
+        <div class="caption">
+          <p class="caption-main" id="lat-narration-what"></p>
+          <p class="caption-sub" id="lat-narration-why"></p>
+        </div>
+      </div>
+
+      <div class="below-grid">
+        <div class="note-card">
+          <h2>Scheduler numbers</h2>
+          <table class="stats-table">
+            <tbody>
+              <tr><td>Current cycle</td><td class="num" id="lat-cycle">0 / 48</td></tr>
+              <tr><td>SMSP busy doing work</td><td class="num col-reg" id="lat-busy">0%</td></tr>
+              <tr><td>Stall bubbles (idle!)</td><td class="num col-hbm" id="lat-stall">0%</td></tr>
+              <tr><td>Issuing right now</td><td class="num" id="lat-active">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="note-card">
+          <h2>Why you can't just make <code>TM × TN</code> infinitely big</h2>
+          <p class="prose">
+            Every SM has fixed budgets (e.g., on Hopper H100: <strong>65,536</strong> 32-bit registers = 256 KB total, split into <strong>64 KB per SMSP</strong>; up to <strong>228 KB SMEM</strong>; max <strong>64 resident warps/SM</strong>).
+          </p>
+          <p class="prose">
+            A bigger thread tile gives better register reuse, <em>but</em> eats more registers per thread → fewer warps fit on the SM → lower <strong>occupancy</strong> → more red stall bubbles (or registers spill to slow local memory). Fast kernels find the sweet spot, and modern Hopper kernels also use double-buffered pipelines / TMA to hide latency even at modest occupancy.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <footer class="accuracy-box">
+      <h3>Accuracy &amp; simplifications note</h3>
+      <ul>
+        <li><strong>FP32 CUDA Cores vs. Tensor Cores:</strong> Sean Zhang's SGEMM is FP32 (<code>float</code>), which runs on <strong>FP32 CUDA Cores</strong>, not Tensor Cores. In ML (BF16/FP16/FP8), you use the exact same tiling hierarchy, but swap the inner scalar FMA loop for matrix instructions like Ampere <code>mma.sync</code> or Hopper <code>wgmma.mma_async</code> + <code>TMA</code>.</li>
+        <li><strong>Global loads vs. real HBM traffic:</strong> In v1 (Naive), the block issues 65,536 global load requests for a <code>32×32</code> tile across <code>K=32</code>. In real silicon, L1/L2 caches catch a fraction of repeated reads — SMEM tiling guarantees that reuse deterministically on the SM.</li>
+        <li><strong>Tile sizing:</strong> All three v1/v2/v3 counters use an identical <code>32×32</code> output block with <code>K=32</code> (4 steps of <code>BK=8</code>) so comparisons are apples-to-apples and stay within CUDA's 1,024-threads/block limit. In v3, <code>TM=2, TN=2</code> uses 256 threads (8 warps, 2 per SMSP) and cuts SMEM reads 2×; real kernels like Sean Zhang's scale up to <code>BM=BN=128, TM=TN=8</code> (still 256 threads!) for an 8× SMEM reduction and 128× global-load reduction.</li>
+        <li><strong>Visual scale:</strong> Tab 2 draws 4 threads per warp (real warp = 32 threads) and 4×4 tiles so every cell is clickable. Tab 3 compresses a ~400-cycle HBM fetch down to 7 cycles so you can watch stall bubbles live.</li>
+      </ul>
+    </footer>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -27,6 +27,8 @@ aws s3 sync "$ROOT" "s3://${BUCKET}" \
   --exclude "infra/*" \
   --exclude "scripts/*" \
   --exclude "candidates/*" \
+  --exclude "notes/*" \
+  --exclude "study/*" \
   --exclude "README.md" \
   --exclude ".DS_Store" \
   --exclude "*.tfstate*" \
