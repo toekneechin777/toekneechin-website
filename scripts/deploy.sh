@@ -29,8 +29,13 @@ aws s3 sync "$ROOT" "s3://${BUCKET}" \
   --exclude "candidates/*" \
   --exclude "notes/*" \
   --exclude "study/*" \
+  --exclude "reports/*" \
+  --exclude "research_notes/*" \
   --exclude "README.md" \
   --exclude ".DS_Store" \
+  --exclude "*/.DS_Store" \
+  --exclude "*.heic" \
+  --exclude "*.HEIC" \
   --exclude "*.tfstate*" \
   --exclude ".terraform/*"
 
