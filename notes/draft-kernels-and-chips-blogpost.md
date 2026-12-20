@@ -28,7 +28,7 @@ Every chip has a **ridge point**: the ratio of its peak compute speed to its pea
 
 If your kernel's AI is **below** that ridge point, your math units sit idle waiting on memory (**memory-bound**). If it's **above**, data arrives fast enough to keep the chip saturated (**compute-bound**).
 
-#### Deriving it for Matmul ($C = A \times B$, size $N \times N$)
+### Deriving it for Matmul ($C = A \times B$, size $N \times N$)
 
 In deep learning, matrix multiplication is the main event because of a **surface-area-to-volume law**—its compute grows faster than its data:
 
@@ -48,12 +48,29 @@ In deep learning, matrix multiplication is the main event because of a **surface
   $$
 
   *(Even in FP32, it's $\frac{2\text{ FLOPs}}{8\text{ bytes}} = 0.25\text{ FLOPs/byte}$.)*
+- **Tiled Bytes Moved (the real knob we control):** Real GPUs don't have infinite cache, so we process $C$ in tiles of size $B_M \times B_N$ using inner chunks of $B_K$ (with $b$ bytes per element, so $b = 2$ for BF16):
+  - **FLOPs per tile step:** $2 \cdot B_M \cdot B_N \cdot B_K$
+  - **Bytes loaded from HBM (ignoring L2 reuse):** $b \cdot (B_M \cdot B_K + B_K \cdot B_N) = b \cdot B_K \cdot (B_M + B_N)$
+  - **Divide them ($B_K$ cancels out):**
+    $$
+    \text{AI}_{\text{tile}} = \frac{2 \cdot B_M \cdot B_N}{b \cdot (B_M + B_N)}
+    $$
+
+  For a square tile ($B_M = B_N = B$), that simplifies to:
+
+  $$
+  \text{AI}_{\text{tile}} = \frac{B}{b}\text{ FLOPs/byte}
+  $$
+
+  Plug in $B = 1$ (no tiling) in BF16 and you get our exact naive number (**0.5 FLOPs/byte**). Plug in a classic $128 \times 128$ tile and you jump to **64 FLOPs/byte**—still short of the H100's 295 FLOPs/byte ridge point from HBM alone, which is why real kernels rely on L2 cache reuse (and why newer architectures pair neighboring SMs to share bigger tiles).
+
+  > *Note: this formula is purely algorithmic—it sets the ceiling for a given tile size. Features like TMA, `wgmma`, and `tcgen05` don't change the formula; they just let you afford bigger tiles and overlap the data movement with the math so you actually hit it.*
 
 The punchline: **you didn't change the math at all**, yet failing to reuse data collapses your arithmetic intensity from $\frac{N}{3}$ down to **0.5 FLOPs/byte**—leaving roughly 99% of an H100's Tensor Cores sitting idle. Every optimization in the rest of this post exists to push that dot back to the right across the roofline ridge point.
 
 [ INSERT ROOFLINE GRAPH HERE]
 
-If you don't respect the chip's memory hierarchy, you stay trapped on the left side of the roofline -- so lets see how these chips are actually built. 
+If you don't respect the chip's memory hierarchy, you stay trapped on the left side of the roofline - so lets see how these chips are actually built. 
 
 ---
 
