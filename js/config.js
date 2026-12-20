@@ -24,7 +24,7 @@ const SITE_CONFIG = {
     },
     {
       label: "Google Scholar",
-      url: "https://scholar.google.com/",
+      url: "https://scholar.google.com/citations?user=5EagSD8AAAAJ&hl=en",
       icon: "scholar",
     },
     {
