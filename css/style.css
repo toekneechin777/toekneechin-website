@@ -405,9 +405,20 @@ a:hover {
 }
 
 .article-body img {
+  display: block;
   max-width: 100%;
+  height: auto;
   border-radius: var(--radius);
-  margin-bottom: 16px;
+  margin: 24px auto 12px;
+}
+
+.article-body img + p > em:only-child {
+  display: block;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  max-width: 710px;
+  margin: 0 auto 24px;
 }
 
 .back-link {
