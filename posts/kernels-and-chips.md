@@ -57,14 +57,12 @@ In deep learning, matrix multiplication is the main event because of a **surface
     $$
 
   For a square tile ($B_M = B_N = B$), that simplifies to:
-
   $$
   \text{AI}_{\text{tile}} = \frac{B}{b}\text{ FLOPs/byte}
   $$
 
   Plug in $B = 1$ (no tiling) in BF16 and you get our exact naive number (**0.5 FLOPs/byte**). Plug in a classic $128 \times 128$ tile and you jump to **64 FLOPs/byte**—still short of the H100's 295 FLOPs/byte ridge point from HBM alone, which is why real kernels rely on L2 cache reuse (and why newer architectures pair neighboring SMs to share bigger tiles).
-
-  > *Note: this formula is purely algorithmic—it sets the ceiling for a given tile size. Features like TMA, `wgmma`, and `tcgen05` don't change the formula; they just let you afford bigger tiles and overlap the data movement with the math so you actually hit it.*
+  > *Note: this formula is purely algorithmic—it sets the ceiling for a given tile size. Features like TMA,* `wgmma`*, and* `tcgen05` *don't change the formula; they just let you afford bigger tiles and overlap the data movement with the math so you actually hit it.*
 
 The punchline: **you didn't change the math at all**, yet failing to reuse data collapses your arithmetic intensity from $\frac{N}{3}$ down to **0.5 FLOPs/byte**—leaving roughly 99% of an H100's Tensor Cores sitting idle. Every optimization in the rest of this post exists to push that dot back to the right across the roofline ridge point.
 
@@ -78,7 +76,50 @@ If you don't respect the chip's memory hierarchy, you stay trapped on the left s
 
 ## 2. How a GPU is actually built (before Tensor Cores)
 
-[Draft your GPU mental model here...]
+The hard physics reality is you can only fit so much memory next to the math core units. If hardware engineers could put 80GB of 1-cycle memory on chip next to the core processor then we wouldn't need kernel engineers.
+
+Memory is a tradeoff between speed and density. Fast on-chip memory (**SRAM**, built from 6 transistors per bit) is physically huge and expensive per gigabyte. Dense off-chip memory (**DRAM / HBM**, built from 1 transistor + 1 capacitor per bit) packs gigabytes cheaply, but moving bits across millimeters of silicon and interposer wires takes hundreds of clock cycles and burns far more energy than the math itself.
+
+Because of this the name of the game in kernel engineering is trying to keep your compute cores as busy as possible by preparing the data as early as possible. The game that comes to my mind when kernel engineering is that **Overcooked** restaurant kitchen co-op game. You have dozens of separate kitchen rooms (Streaming Multiprocessors), each packed with chef squads trying to crank out dishes as fast as possible. The ingredients live in a giant freezer out back, but walking to the freezer takes forever. So the kitchen relies on a shared prep counter in the middle of the room and tiny personal cutting boards right in front of the stoves. Every optimization in this post is really just figuring out how to stop your chefs from sprinting back to the freezer for every single onion.
+
+In real silicon (using H100 ballpark numbers), that kitchen maps onto a **4-tier memory pyramid**:
+
+![GPU Memory Hierarchy vs. The Overcooked Kitchen](images/memory_pyramid.jpeg)
+
+*Figure 2: The 4-tier GPU memory hierarchy (H100 ballpark specs) mapped onto the Overcooked kitchen analogy — from ~1-cycle private registers up to ~400–600-cycle HBM.*
+
+
+
+### Software hierarchy vs. physical silicon
+
+To program this kitchen, CUDA gives you a nested software hierarchy—and the single most important thing to understand is **which software unit maps to which piece of hardware**:
+
+- **Thread:** One scalar execution lane—a single **chef** with their own private registers (personal cutting board).
+- **Warp (32 threads):** The actual unit of scheduling. All 32 threads in a warp execute in lockstep, like a synchronized **Chef Squad**.
+- **CTA / Thread Block (up to 1,024 threads):** A group of warps cooperating on one tile of output. **1 CTA is pinned to 1 Streaming Multiprocessor (SM)** for its entire lifetime. Because all its warps live in the same kitchen room, they share the same **SMEM** prep counter and coordinate with `__syncthreads()` (ringing the prep bell).
+- **Grid:** All the CTAs launched for your kernel, spread across the GPU's 100+ kitchen rooms (SMs).
+
+Inside each SM, the hardware is split into **4 sub-partitions (SMSPs)**—think of them as 4 cooking stations. Each SMSP has its own **warp scheduler**, a private **64 KB slice of the Register File**, and its own **CUDA Cores** for general scalar math (FP32, indexing, and activations like ReLU or SiLU). *(Modern SMs also pack 4 dedicated **Tensor Cores** for matrix tiles, which we'll bring in once we've mastered the basics in Section 3.)*
+
+### Latency hiding: why GPUs love having too many warps
+
+Even with this hierarchy, a trip to HBM still takes ~400–600 cycles. A GPU doesn't make that trip faster. It **hides it**.
+
+Unlike a CPU, where switching threads means saving state to RAM and flushing caches, a GPU switches warps in **zero clock cycles**. Every resident warp's registers stay permanently live in the SM's 256 KB Register File, so every chef squad already has its own cutting board laid out.
+
+When Warp 0 hits a slow HBM load and stalls, the SMSP's hardware warp scheduler doesn't wait. On the very next clock tick, it points the math units at Warp 1 (whose data is already in registers) and executes an FMA. By the time the scheduler cycles through Warps 1, 2, 3..., Warp 0's data has arrived from HBM and it's ready to run again.
+
+:::embed embeds/latency-hiding.html 575
+
+*Figure 3: Interactive SMSP warp scheduler simulation (GTO issue). Compare 1, 2, and 4 resident warps per SMSP—with enough warps, memory waits are hidden behind other warps' math in 0 cycles.*
+
+This creates the **core tradeoff of GPU kernel programming**:
+
+- Give each thread a **bigger tile** to compute, and you get better data reuse with fewer trips to HBM and SMEM.
+- **But** bigger tiles eat more registers per thread, which means fewer warps fit in the SM's fixed 256 KB Register File (**lower occupancy**). Push it too far and registers spill out to slow local memory (**register spilling**).
+- If occupancy drops too low, *every* resident warp can end up waiting on HBM at the same time, and the math units stall anyway.
+
+Now that we know how the kitchen is laid out and why overloading your cutting board kills occupancy, let's watch what happens when we actually run a matrix multiply on it, step by step from naive code to 2D register tiling.
 
 ---
 

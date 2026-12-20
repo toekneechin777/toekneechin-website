@@ -18,6 +18,7 @@
 
 /** Manually list posts here (filename in /posts without extension). */
 const POSTS = [
+  "kernels-and-chips",
   "welcome",
 ];
 
@@ -67,6 +68,36 @@ function parsePost(raw, slug) {
  */
 function markdownToHtml(md) {
   let html = md;
+
+  // Side-by-side two-column blocks:
+  // :::side-by-side
+  // ...left markdown...
+  // :::right
+  // ...right markdown...
+  // :::
+  const splits = [];
+  html = html.replace(
+    /^:::side-by-side\r?\n([\s\S]*?)\r?\n:::right\r?\n([\s\S]*?)\r?\n:::$/gm,
+    (m, leftMd, rightMd) => {
+      splits.push(
+        `<div class="article-split"><div class="article-split-col">${markdownToHtml(leftMd.trim())}</div><div class="article-split-col">${markdownToHtml(rightMd.trim())}</div></div>`
+      );
+      return `\u0000S${splits.length - 1}\u0000`;
+    }
+  );
+
+  // Interactive HTML embeds:
+  // :::embed embeds/latency-hiding.html 575
+  html = html.replace(
+    /^:::embed[ \t]+(\S+)(?:[ \t]+(\d+))?[ \t]*$/gm,
+    (m, src, height) => {
+      const h = height || "560";
+      splits.push(
+        `<iframe class="article-embed" src="${src}" data-embed-src="${src}" style="height:${h}px" loading="lazy" scrolling="no" title="Interactive diagram"></iframe>`
+      );
+      return `\u0000S${splits.length - 1}\u0000`;
+    }
+  );
 
   // Code blocks (```lang\n...```)
   html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (m, lang, code) => {
@@ -123,40 +154,42 @@ function markdownToHtml(md) {
     '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
   );
 
-  // Unordered lists
-  html = html.replace(/(?:^|\n)((?:- .+\n?)+)/g, (m, block) => {
+  // Unordered lists (preserve surrounding blank lines so following paragraphs get <p> tags)
+  html = html.replace(/(?:^|\n)((?:- .+(?:\n|$))+)/g, (m, block) => {
     const items = block
       .trim()
       .split("\n")
       .map((l) => l.replace(/^- /, "").trim())
       .map((l) => `  <li>${l}</li>`)
       .join("\n");
-    return `\n<ul>\n${items}\n</ul>`;
+    return `\n\n<ul>\n${items}\n</ul>\n\n`;
   });
 
   // Ordered lists
-  html = html.replace(/(?:^|\n)((?:\d+\. .+\n?)+)/g, (m, block) => {
+  html = html.replace(/(?:^|\n)((?:\d+\. .+(?:\n|$))+)/g, (m, block) => {
     const items = block
       .trim()
       .split("\n")
       .map((l) => l.replace(/^\d+\. /, "").trim())
       .map((l) => `  <li>${l}</li>`)
       .join("\n");
-    return `\n<ol>\n${items}\n</ol>`;
+    return `\n\n<ol>\n${items}\n</ol>\n\n`;
   });
 
   // Paragraphs (lines not already wrapped in tags)
   html = html
-    .split("\n\n")
+    .split(/\n{2,}/)
     .map((block) => {
       const trimmed = block.trim();
       if (!trimmed) return "";
-      if (/^<(h\d|ul|ol|pre|blockquote|hr|img)/.test(trimmed)) return trimmed;
+      if (/^(<(h\d|ul|ol|pre|blockquote|hr|img|div)|\u0000S\d+\u0000$)/.test(trimmed)) return trimmed;
       return `<p>${trimmed.replace(/\n/g, "<br>")}</p>`;
     })
+    .filter(Boolean)
     .join("\n");
 
   html = html.replace(/\u0000M(\d+)\u0000/g, (m, i) => renderMath(math[i]));
+  html = html.replace(/\u0000S(\d+)\u0000/g, (m, i) => splits[i]);
 
   return html;
 }
@@ -337,4 +370,16 @@ window.renderPost = renderPost;
 window.renderRecentFeed = renderRecentFeed;
 window.markdownToHtml = markdownToHtml;
 window.formatDate = formatDate;
+
+if (typeof window !== "undefined" && window.addEventListener) {
+  window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || data.type !== "embed-height" || typeof data.height !== "number") return;
+    document.querySelectorAll("iframe.article-embed").forEach((frame) => {
+      if (frame.contentWindow === event.source) {
+        frame.style.height = `${Math.ceil(data.height)}px`;
+      }
+    });
+  });
+}
 
