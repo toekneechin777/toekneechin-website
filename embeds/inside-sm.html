@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inside One SM (4 SMSPs) — SMEM to Register Outer Product</title>
+  <style>
+    :root {
+      --paper: #faf8f4;
+      --white: #ffffff;
+      --tint: #f4f1ea;
+      --border: #d8d2c7;
+      --border-strong: #bdb5a7;
+      --ink: #1b2028;
+      --muted: #596370;
+      --faint: #8c94a0;
+      --navy: #1d4e89;
+      --plum: #6b5b95;
+      --teal: #1f7a8c;
+      --ochre: #b7791f;
+      --green: #2a7b4f;
+      --red: #b9382c;
+      --serif: Georgia, Cambria, "Times New Roman", Times, serif;
+      --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      background: transparent;
+      color: var(--ink);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .widget {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px 22px 18px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .title {
+      font-family: var(--serif);
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.25;
+    }
+
+    .subtitle {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    /* Overcooked analogy toggle */
+    .analogy-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--ink);
+      background: var(--white);
+      border: 1px solid var(--border);
+      padding: 5px 10px 5px 7px;
+      border-radius: 999px;
+      transition: border-color 0.15s;
+    }
+
+    .analogy-toggle:hover {
+      border-color: var(--navy);
+    }
+
+    .analogy-toggle input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .toggle-track {
+      position: relative;
+      width: 30px;
+      height: 17px;
+      border-radius: 999px;
+      background: #cfc8bc;
+      transition: background 0.18s;
+      flex-shrink: 0;
+    }
+
+    .toggle-thumb {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--white);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+      transition: transform 0.18s;
+    }
+
+    .analogy-toggle input:checked + .toggle-track {
+      background: var(--navy);
+    }
+
+    .analogy-toggle input:checked + .toggle-track .toggle-thumb {
+      transform: translateX(13px);
+    }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--tint);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .pill:hover {
+      color: var(--ink);
+    }
+
+    .pill.active {
+      background: var(--white);
+      color: var(--navy);
+      border-color: var(--border);
+      box-shadow: 0 1px 2px rgba(27, 32, 40, 0.06);
+    }
+
+    .playback {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      appearance: none;
+      font-family: var(--sans);
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 5px;
+      border: 1px solid var(--navy);
+      background: var(--navy);
+      color: var(--white);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .btn:hover {
+      background: #163d6c;
+      border-color: #163d6c;
+    }
+
+    .hint {
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+
+    .hint code {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      background: var(--tint);
+      border: 1px solid var(--border);
+      padding: 1px 4px;
+      border-radius: 3px;
+      color: var(--ink);
+    }
+
+    /* Canvas card */
+    .canvas-wrap {
+      background: var(--white);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .card-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 13px;
+      background: var(--tint);
+      border-bottom: 1px solid var(--border);
+      font-size: 0.79rem;
+    }
+
+    .step-tag {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 0.69rem;
+      font-weight: 700;
+      color: var(--navy);
+      background: rgba(29, 78, 137, 0.1);
+      border: 1px solid rgba(29, 78, 137, 0.22);
+      border-radius: 4px;
+      padding: 2px 7px;
+      margin-right: 7px;
+      vertical-align: 1px;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      cursor: pointer;
+    }
+
+    .caption {
+      padding: 10px 14px 11px;
+      background: var(--tint);
+      border-top: 1px solid var(--border);
+      font-size: 0.81rem;
+      line-height: 1.48;
+    }
+
+    .caption-main {
+      color: var(--ink);
+    }
+
+    .caption-main code {
+      font-family: var(--mono);
+      font-size: 0.77rem;
+      background: var(--white);
+      border: 1px solid var(--border);
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+
+    .caption-sub {
+      color: var(--muted);
+      margin-top: 3px;
+      font-size: 0.77rem;
+    }
+
+    /* Live inspector strip */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 11px;
+    }
+
+    .metric {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 7px 9px;
+    }
+
+    .metric-label {
+      font-size: 0.65rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+
+    .metric-val {
+      font-family: var(--mono);
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--ink);
+      margin-top: 2px;
+    }
+
+    .metric-sub {
+      font-size: 0.68rem;
+      color: var(--muted);
+      margin-top: 1px;
+    }
+
+    .metric-val.navy  { color: var(--navy); }
+    .metric-val.smem  { color: var(--ochre); }
+    .metric-val.green { color: var(--green); }
+
+    /* Collapsible transpose / outer-product note */
+    details.note-drawer {
+      margin-top: 11px;
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    details.note-drawer summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 8px 13px;
+      background: var(--tint);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.79rem;
+      font-weight: 600;
+      color: var(--ink);
+      user-select: none;
+    }
+
+    details.note-drawer summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .caret {
+      display: inline-block;
+      font-size: 0.68rem;
+      color: var(--navy);
+      transition: transform 0.16s;
+    }
+
+    details.note-drawer[open] .caret {
+      transform: rotate(90deg);
+    }
+
+    .drawer-body {
+      padding: 11px 14px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      font-size: 0.78rem;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+
+    .drawer-body h4 {
+      font-family: var(--serif);
+      font-size: 0.84rem;
+      color: var(--ink);
+      margin-bottom: 4px;
+    }
+
+    .drawer-body code {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      background: var(--tint);
+      padding: 1px 4px;
+      border-radius: 3px;
+      color: var(--ink);
+    }
+
+    @media (max-width: 720px) {
+      .widget {
+        padding: 14px 14px 12px;
+      }
+      .metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .drawer-body {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="widget" id="widget-root">
+    <div class="header">
+      <div>
+        <div class="title" id="w-title">Inside 1 Kitchen (SM): Shared SMEM + 4 Cooking Stations (SMSPs)</div>
+        <div class="subtitle">
+          Scaled diagram (4 threads shown per warp; real warp = 32 threads) · click any thread tile T(r, c) to trace its SMEM → Register outer product
+        </div>
+      </div>
+      <label class="analogy-toggle" title="Switch labels between pure GPU terms and Overcooked kitchen metaphors">
+        <input type="checkbox" id="toggle-analogy" checked />
+        <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        <span>Overcooked analogy</span>
+      </label>
+    </div>
+
+    <div class="toolbar">
+      <div class="segmented" id="kinner-selector">
+        <button class="pill active" data-ki="0">inner k = 0</button>
+        <button class="pill" data-ki="1">inner k = 1</button>
+        <button class="pill" data-ki="2">inner k = 2</button>
+        <button class="pill" data-ki="3">inner k = 3</button>
+      </div>
+      <div class="playback">
+        <button id="btn-play" class="btn">Animate k loop</button>
+        <span class="hint">Click any <code>T(r, c)</code> square on the left</span>
+      </div>
+    </div>
+
+    <div class="canvas-wrap">
+      <div class="card-bar">
+        <div>
+          <span class="step-tag">INSIDE 1 SM</span>
+          <strong id="sm-card-title">Why a Thread Block lives on one SM while Warps run on its 4 SMSPs</strong>
+        </div>
+        <span class="hint">H100 SM: 256 KB Register File (64 KB/SMSP) · up to 228 KB SMEM</span>
+      </div>
+
+      <canvas id="sm-canvas"></canvas>
+
+      <div class="caption">
+        <div class="caption-main" id="sm-narration-what"></div>
+        <div class="caption-sub" id="sm-narration-why"></div>
+      </div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric">
+        <div class="metric-label" id="lbl-thr">Selected Chef</div>
+        <div class="metric-val green" id="m-thr">T(1, 2)</div>
+        <div class="metric-sub" id="m-patch">Owns C[2..3][4..5]</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label" id="lbl-smsp">Squad &amp; Station</div>
+        <div class="metric-val navy" id="m-warp">Squad 1 · SMSP 1</div>
+        <div class="metric-sub">Private 64 KB Reg File</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">SMEM Reads (this k)</div>
+        <div class="metric-val smem" id="m-reads">2 + 2 = 4 floats</div>
+        <div class="metric-sub" id="m-addrs">As[0][2..3], Bs[0][4..5]</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Register Outer Product</div>
+        <div class="metric-val green">4 FMAs (1.0×)</div>
+        <div class="metric-sub">At 8×8: 16 reads → 64 FMAs</div>
+      </div>
+    </div>
+
+    <details class="note-drawer" id="note-drawer">
+      <summary>
+        <span class="caret">▶</span>
+        <span>Why transpose <code>As</code> in SMEM, and how the 32-bank layout avoids conflicts</span>
+      </summary>
+      <div class="drawer-body">
+        <div>
+          <h4>Why transpose <code>As</code> to <code>As[BK][BM]</code>?</h4>
+          <p>
+            If <code>As</code> stayed row-major (<code>As[BM][BK]</code>), a fixed inner <code>k</code> step would read down a column—strided by <code>BK</code> floats apart. Storing <code>As</code> transposed as <code>As[BK][BM]</code> puts <code>TM</code> consecutive rows side-by-side in memory so both <code>a_frag</code> and <code>b_frag</code> are contiguous (enabling wide vectorized loads like <code>float4</code> at <code>TM = TN = 8</code>).
+          </p>
+        </div>
+        <div>
+          <h4>Why no SMEM bank conflicts here?</h4>
+          <p>
+            Shared memory is split into <strong>32 4-byte banks</strong> (<code>bank = float_idx % 32</code>). Different threads in the same warp either read distinct consecutive banks or read the exact same address (which SMEM hardware serves via a free <strong>broadcast</strong>)—so all reads complete in a single conflict-free transaction.
+          </p>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <script>
+    (() => {
+      // Shared textbook ink & paper palette (matches Figures 1–4)
+      const P = {
+        paper: "#ffffff",
+        tint: "#f7f5f0",
+        ink: "#1b2028",
+        muted: "#596370",
+        faint: "#8c94a0",
+        rule: "#ddd7cc",
+        ruleStrong: "#c5bdb0",
+        smem: "#b7791f",
+        teal: "#1f7a8c",
+        reg: "#2a7b4f",
+        sm: "#1d4e89",
+        warp: "#6b5b95",
+      };
+
+      const WARP_STROKE = ["#1d4e89", "#6b5b95", "#1f7a8c", "#b7791f"];
+      const WARP_FILL = [
+        "rgba(29, 78, 137, 0.12)",
+        "rgba(107, 91, 149, 0.12)",
+        "rgba(31, 122, 140, 0.12)",
+        "rgba(183, 121, 31, 0.12)",
+      ];
+
+      const LOGICAL_W = 960;
+      const LOGICAL_H = 602;
+
+      const canvas = document.getElementById("sm-canvas");
+      const ctx = canvas.getContext("2d");
+
+      let useAnalogy = true;
+      const smState = {
+        kInner: 0,
+        playing: false,
+        accumT: 0,
+        selTr: 1,
+        selTc: 2,
+      };
+
+      const threadTileRects = [];
+
+      function setupRetinaCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        canvas.width = Math.round(LOGICAL_W * dpr);
+        canvas.height = Math.round(LOGICAL_H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function roundRect(c, x, y, w, h, r = 6) {
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.arcTo(x + w, y, x + w, y + h, r);
+        c.arcTo(x + w, y + h, x, y + h, r);
+        c.arcTo(x, y + h, x, y, r);
+        c.arcTo(x, y, x + w, y, r);
+        c.closePath();
+      }
+
+      function drawArrow(c, x1, y1, x2, y2, color, width = 1.9) {
+        c.save();
+        c.strokeStyle = color;
+        c.fillStyle = color;
+        c.lineWidth = width;
+        c.beginPath();
+        c.moveTo(x1, y1);
+        c.lineTo(x2, y2);
+        c.stroke();
+        const a = Math.atan2(y2 - y1, x2 - x1);
+        const h = 7;
+        c.beginPath();
+        c.moveTo(x2, y2);
+        c.lineTo(x2 - h * Math.cos(a - Math.PI / 6), y2 - h * Math.sin(a - Math.PI / 6));
+        c.lineTo(x2 - h * Math.cos(a + Math.PI / 6), y2 - h * Math.sin(a + Math.PI / 6));
+        c.closePath();
+        c.fill();
+        c.restore();
+      }
+
+      function drawDotPacket(c, x1, y1, x2, y2, t, color, tag) {
+        const px = x1 + (x2 - x1) * t;
+        const py = y1 + (y2 - y1) * t;
+        c.save();
+        c.fillStyle = color;
+        c.strokeStyle = "#ffffff";
+        c.lineWidth = 2;
+        c.beginPath();
+        c.arc(px, py, 5.2, 0, Math.PI * 2);
+        c.fill();
+        c.stroke();
+        if (tag) {
+          c.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          const tw = c.measureText(tag).width + 10;
+          roundRect(c, px - tw / 2, py - 23, tw, 15, 3);
+          c.fillStyle = "#ffffff";
+          c.fill();
+          c.strokeStyle = color;
+          c.lineWidth = 1;
+          c.stroke();
+          c.fillStyle = color;
+          c.textAlign = "center";
+          c.fillText(tag, px, py - 12);
+        }
+        c.restore();
+      }
+
+      function updateInspector() {
+        const tr = smState.selTr;
+        const tc = smState.selTc;
+        const warpId = Math.floor(tr / 2) * 2 + Math.floor(tc / 2);
+        const ki = smState.kInner;
+
+        document.getElementById("w-title").textContent = useAnalogy
+          ? "Inside 1 Kitchen (SM): Shared Prep Counter (SMEM) + 4 Cooking Stations (SMSPs)"
+          : "Inside 1 Streaming Multiprocessor (SM): Shared SMEM + 4 SMSPs";
+
+        document.getElementById("sm-card-title").textContent = useAnalogy
+          ? "All 4 Cooking Stations share 1 Prep Counter, while keeping personal Cutting Boards private"
+          : "Why a Thread Block lives on one SM while Warps execute across its 4 SMSPs";
+
+        document.getElementById("lbl-thr").textContent = useAnalogy ? "Selected Chef" : "Selected Thread";
+        document.getElementById("lbl-smsp").textContent = useAnalogy ? "Squad & Station" : "Warp & SMSP";
+
+        document.getElementById("m-thr").textContent = `T(${tr}, ${tc})`;
+        document.getElementById("m-patch").textContent = `Owns C[${tr * 2}..${tr * 2 + 1}][${tc * 2}..${tc * 2 + 1}]`;
+        const warpEl = document.getElementById("m-warp");
+        warpEl.textContent = useAnalogy ? `Squad ${warpId} · Station ${warpId}` : `Warp ${warpId} · SMSP ${warpId}`;
+        warpEl.style.color = WARP_STROKE[warpId];
+        document.getElementById("m-addrs").textContent = `As[${ki}][${tr * 2}..${tr * 2 + 1}], Bs[${ki}][${tc * 2}..${tc * 2 + 1}]`;
+
+        document.getElementById("sm-narration-what").innerHTML = useAnalogy
+          ? `Chef <code>T(${tr},${tc})</code> belongs to <strong style="color:${WARP_STROKE[warpId]}">Squad ${warpId} (Warp ${warpId})</strong> at <strong>Station ${warpId} (SMSP ${warpId})</strong>. At step <code>k=${ki}</code>, this chef grabs 2 floats from <code>As</code> and 2 floats from <code>Bs</code> off the shared prep counter onto their cutting board.`
+          : `Thread <code>T(${tr},${tc})</code> belongs to <strong style="color:${WARP_STROKE[warpId]}">Warp ${warpId}</strong> on <strong>SMSP ${warpId}</strong>. At <code>k_inner = ${ki}</code>, it loads <code>As[${ki}][${tr * 2}..${tr * 2 + 1}]</code> and <code>Bs[${ki}][${tc * 2}..${tc * 2 + 1}]</code> from SMEM into private registers.`;
+
+        document.getElementById("sm-narration-why").innerHTML = useAnalogy
+          ? `Notice why all 4 stations sit inside the <strong>same kitchen (SM)</strong>: they all reach into the same Prep Counter (SMEM), while keeping their Cutting Boards (Registers) completely private.`
+          : `All 4 SMSPs share the same SMEM pool (32 4-byte banks, ~20–30 cycles), while each SMSP owns a private 64 KB Register File (16,384 32-bit registers, ~1 cycle) and its own Warp Scheduler.`;
+
+        notifyHeight();
+      }
+
+      function draw(nowMs) {
+        const W = LOGICAL_W;
+        const H = LOGICAL_H;
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = P.paper;
+        ctx.fillRect(0, 0, W, H);
+
+        const tr = smState.selTr;
+        const tc = smState.selTc;
+        const selWarp = Math.floor(tr / 2) * 2 + Math.floor(tc / 2);
+        const ki = smState.kInner;
+
+        // ===== TOP-LEFT: THREAD BLOCK PARTITION =====
+        roundRect(ctx, 18, 16, 412, 284, 7);
+        ctx.fillStyle = P.tint;
+        ctx.fill();
+        ctx.strokeStyle = P.ruleStrong;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.font = "700 12px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = P.sm;
+        ctx.fillText(
+          useAnalogy ? "1. Order Tray Partition (click a chef's 2×2 patch)" : "1. Thread Block Output Tile (click a Thread Tile)",
+          32,
+          37
+        );
+        ctx.font = "11px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = P.muted;
+        ctx.fillText("4 Warp regions (colors) → each square = 1 thread's 2×2 register tile", 32, 54);
+
+        const bx0 = 92;
+        const by0 = 76;
+        const tSize = 50;
+        threadTileRects.length = 0;
+
+        for (let r = 0; r < 4; r++) {
+          for (let c = 0; c < 4; c++) {
+            const warpId = Math.floor(r / 2) * 2 + Math.floor(c / 2);
+            const gx = c >= 2 ? 10 : 0;
+            const gy = r >= 2 ? 10 : 0;
+            const x = bx0 + c * tSize + gx;
+            const y = by0 + r * tSize + gy;
+            const isSel = r === tr && c === tc;
+            threadTileRects.push({ x, y, w: tSize - 4, h: tSize - 4, tr: r, tc: c });
+
+            ctx.fillStyle = isSel ? "rgba(42, 123, 79, 0.24)" : WARP_FILL[warpId];
+            ctx.fillRect(x, y, tSize - 4, tSize - 4);
+            ctx.strokeStyle = isSel ? P.reg : WARP_STROKE[warpId];
+            ctx.lineWidth = isSel ? 2.4 : 1.1;
+            ctx.strokeRect(x, y, tSize - 4, tSize - 4);
+
+            // 2x2 outputs inside each thread tile
+            for (let mr = 0; mr < 2; mr++) {
+              for (let mc = 0; mc < 2; mc++) {
+                ctx.fillStyle = isSel ? "rgba(42, 123, 79, 0.52)" : "rgba(27, 32, 40, 0.07)";
+                ctx.fillRect(x + 6 + mc * 17, y + 6 + mr * 17, 14, 14);
+              }
+            }
+            ctx.textAlign = "center";
+            ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.fillStyle = P.ink;
+            ctx.fillText(`T(${r},${c})`, x + (tSize - 4) / 2, y + tSize - 8);
+          }
+        }
+
+        ctx.font = "700 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.textAlign = "left";
+        ctx.fillStyle = WARP_STROKE[0];
+        ctx.fillText(useAnalogy ? "Squad 0" : "Warp 0", 30, 110);
+        ctx.fillStyle = WARP_STROKE[2];
+        ctx.fillText(useAnalogy ? "Squad 2" : "Warp 2", 30, 220);
+        ctx.fillStyle = WARP_STROKE[1];
+        ctx.fillText(useAnalogy ? "Squad 1" : "Warp 1", 314, 110);
+        ctx.fillStyle = WARP_STROKE[3];
+        ctx.fillText(useAnalogy ? "Squad 3" : "Warp 3", 314, 220);
+
+        // ===== TOP-RIGHT: SMEM POOL =====
+        const smemX = 448;
+        const smemY = 16;
+        const smemW = W - smemX - 18;
+        const smemH = 284;
+        roundRect(ctx, smemX, smemY, smemW, smemH, 7);
+        ctx.fillStyle = "#fdfaf2";
+        ctx.fill();
+        ctx.strokeStyle = P.smem;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.font = "700 12px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = P.smem;
+        ctx.fillText(
+          useAnalogy ? "2. Shared Prep Counter (SMEM) — reached by all 4 stations" : "2. Shared Memory (SMEM) — shared across all 4 SMSPs",
+          smemX + 16,
+          smemY + 22
+        );
+        ctx.font = "11px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = P.muted;
+        ctx.fillText(`Row k=${ki} active; green = exact 2+2 floats read by T(${tr},${tc})`, smemX + 16, smemY + 39);
+
+        const sc = 24;
+        const asX = smemX + 28;
+        const asY = smemY + 76;
+        ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = P.smem;
+        ctx.fillText("As[BK][BM] (transposed)", asX, asY - 14);
+
+        // Column indices 0..7 above As
+        ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.textAlign = "center";
+        for (let m = 0; m < 8; m++) {
+          const hitCol = m === tr * 2 || m === tr * 2 + 1;
+          ctx.fillStyle = hitCol ? P.reg : P.faint;
+          ctx.fillText(String(m), asX + m * sc + (sc - 2) / 2, asY - 3);
+        }
+
+        const asSrcX = asX + tr * 2 * sc + sc;
+        const asSrcY = asY + ki * sc + sc / 2;
+        for (let k = 0; k < 4; k++) {
+          for (let m = 0; m < 8; m++) {
+            const x = asX + m * sc;
+            const y = asY + k * sc;
+            const isK = k === ki;
+            const hit = isK && (m === tr * 2 || m === tr * 2 + 1);
+            ctx.fillStyle = hit
+              ? "rgba(42, 123, 79, 0.40)"
+              : isK
+              ? "rgba(183, 121, 31, 0.22)"
+              : "#ffffff";
+            ctx.fillRect(x, y, sc - 2, sc - 2);
+            ctx.strokeStyle = hit ? P.reg : isK ? P.smem : P.rule;
+            ctx.lineWidth = hit ? 2 : 1;
+            ctx.strokeRect(x, y, sc - 2, sc - 2);
+          }
+          ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = k === ki ? P.smem : P.faint;
+          ctx.textAlign = "right";
+          ctx.fillText(`k${k}`, asX - 5, asY + k * sc + 15);
+        }
+
+        const bsX = smemX + 260;
+        const bsY = smemY + 76;
+        ctx.textAlign = "left";
+        ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = P.teal;
+        ctx.fillText("Bs[BK][BN] (row-major)", bsX, bsY - 14);
+
+        // Column indices 0..7 above Bs
+        ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.textAlign = "center";
+        for (let n = 0; n < 8; n++) {
+          const hitCol = n === tc * 2 || n === tc * 2 + 1;
+          ctx.fillStyle = hitCol ? P.reg : P.faint;
+          ctx.fillText(String(n), bsX + n * sc + (sc - 2) / 2, bsY - 3);
+        }
+
+        const bsSrcX = bsX + tc * 2 * sc + sc;
+        const bsSrcY = bsY + ki * sc + sc / 2;
+        for (let k = 0; k < 4; k++) {
+          for (let n = 0; n < 8; n++) {
+            const x = bsX + n * sc;
+            const y = bsY + k * sc;
+            const isK = k === ki;
+            const hit = isK && (n === tc * 2 || n === tc * 2 + 1);
+            ctx.fillStyle = hit
+              ? "rgba(42, 123, 79, 0.40)"
+              : isK
+              ? "rgba(31, 122, 140, 0.22)"
+              : "#ffffff";
+            ctx.fillRect(x, y, sc - 2, sc - 2);
+            ctx.strokeStyle = hit ? P.reg : isK ? P.teal : P.rule;
+            ctx.lineWidth = hit ? 2 : 1;
+            ctx.strokeRect(x, y, sc - 2, sc - 2);
+          }
+          ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = k === ki ? P.teal : P.faint;
+          ctx.textAlign = "right";
+          ctx.fillText(`k${k}`, bsX - 5, bsY + k * sc + 15);
+        }
+
+        // 32 SMEM banks (exact Bank = float_index % 32 for row ki of As[4][8])
+        const bankY = smemY + 206;
+        ctx.textAlign = "left";
+        ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = P.muted;
+        ctx.fillText("32 SMEM banks (As row k" + ki + "): Bank = float_index % 32", smemX + 20, bankY - 6);
+        const bw = (smemW - 40) / 32;
+        const baseBank = (ki * 8) % 32;
+        for (let b = 0; b < 32; b++) {
+          const inSlice = b >= baseBank && b < baseBank + 8;
+          const inThr = b === baseBank + tr * 2 || b === baseBank + tr * 2 + 1;
+          ctx.fillStyle = inThr ? "rgba(42, 123, 79, 0.44)" : inSlice ? "rgba(183, 121, 31, 0.26)" : "#ffffff";
+          ctx.fillRect(smemX + 20 + b * bw, bankY, bw - 1.5, 22);
+          ctx.strokeStyle = inThr ? P.reg : P.rule;
+          ctx.lineWidth = 0.8;
+          ctx.strokeRect(smemX + 20 + b * bw, bankY, bw - 1.5, 22);
+        }
+        ctx.font = "10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = P.muted;
+        ctx.fillText(
+          "Distinct banks + hardware broadcast on shared addresses → 1 conflict-free SMEM transaction.",
+          smemX + 20,
+          bankY + 39
+        );
+
+        // ===== BOTTOM: 4 SMSPs =====
+        const botY = 316;
+        const botH = 268;
+        roundRect(ctx, 18, botY, W - 36, botH, 7);
+        ctx.fillStyle = P.tint;
+        ctx.fill();
+        ctx.strokeStyle = P.warp;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.font = "700 12px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = P.warp;
+        ctx.fillText(
+          useAnalogy
+            ? "3. Four Cooking Stations (4 SMSPs) inside this SM — private cutting boards & stoves"
+            : "3. Four SM Sub-Partitions (4 SMSPs) inside this SM — independent Schedulers, Registers & Cores",
+          32,
+          botY + 22
+        );
+
+        const gap = 12;
+        const cardW = (W - 36 - 28 - gap * 3) / 4;
+        const cardY = botY + 36;
+        const cardH = 216;
+        let selSmspX = 0;
+
+        for (let s = 0; s < 4; s++) {
+          const x = 32 + s * (cardW + gap);
+          const isSel = s === selWarp;
+          if (isSel) selSmspX = x + cardW / 2;
+
+          roundRect(ctx, x, cardY, cardW, cardH, 6);
+          ctx.fillStyle = "#ffffff";
+          ctx.fill();
+          ctx.strokeStyle = isSel ? P.reg : WARP_STROKE[s];
+          ctx.lineWidth = isSel ? 2.4 : 1.1;
+          ctx.stroke();
+
+          ctx.textAlign = "center";
+          ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = WARP_STROKE[s];
+          ctx.fillText(
+            useAnalogy ? `Station ${s} (SMSP ${s})` : `SMSP ${s} (Warp ${s})`,
+            x + cardW / 2,
+            cardY + 19
+          );
+
+          // Scheduler
+          roundRect(ctx, x + 10, cardY + 28, cardW - 20, 28, 4);
+          ctx.fillStyle = P.tint;
+          ctx.fill();
+          ctx.strokeStyle = P.rule;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = P.ink;
+          ctx.fillText(useAnalogy ? "Station Mgr (Warp Sched)" : "Warp Scheduler", x + cardW / 2, cardY + 46);
+
+          // Register File
+          roundRect(ctx, x + 10, cardY + 64, cardW - 20, 86, 5);
+          ctx.fillStyle = isSel ? "#eef6f1" : P.tint;
+          ctx.fill();
+          ctx.strokeStyle = isSel ? P.reg : P.rule;
+          ctx.stroke();
+
+          ctx.font = "700 10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+          ctx.fillStyle = P.reg;
+          ctx.fillText(
+            useAnalogy ? "Cutting Board (64 KB Regs)" : "Private Register File (64 KB)",
+            x + cardW / 2,
+            cardY + 80
+          );
+
+          if (isSel) {
+            ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.fillStyle = P.smem;
+            ctx.fillText(`a_frag = As[${ki}][${tr * 2}..${tr * 2 + 1}]`, x + cardW / 2, cardY + 101);
+            ctx.fillStyle = P.teal;
+            ctx.fillText(`b_frag = Bs[${ki}][${tc * 2}..${tc * 2 + 1}]`, x + cardW / 2, cardY + 118);
+            ctx.fillStyle = P.ink;
+            ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.fillText("accum[2×2] += a ⊗ b", x + cardW / 2, cardY + 137);
+          } else {
+            ctx.font = "10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+            ctx.fillStyle = P.faint;
+            ctx.fillText("Private to this SMSP", x + cardW / 2, cardY + 112);
+            ctx.fillText("(other SMSPs can't read)", x + cardW / 2, cardY + 128);
+          }
+
+          // FP32 Cores
+          roundRect(ctx, x + 10, cardY + 158, cardW - 20, 46, 5);
+          ctx.fillStyle = isSel ? WARP_FILL[s] : P.tint;
+          ctx.fill();
+          ctx.strokeStyle = WARP_STROKE[s];
+          ctx.stroke();
+          ctx.font = "700 10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+          ctx.fillStyle = P.ink;
+          ctx.fillText(useAnalogy ? "Stove (FP32 CUDA Cores)" : "FP32 CUDA Cores", x + cardW / 2, cardY + 178);
+          ctx.font = "9.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = isSel ? P.reg : P.muted;
+          ctx.fillText(isSel ? "4 FMAs from 2+2 regs" : useAnalogy ? `Running Squad ${s}` : `Running Warp ${s}`, x + cardW / 2, cardY + 194);
+        }
+
+        // Animated SMEM -> selected SMSP Register File arrows & packets
+        const animT = (nowMs % 1500) / 1500;
+        drawArrow(ctx, asSrcX, asSrcY + 10, selSmspX - 18, cardY + 64, P.smem, 1.9);
+        drawDotPacket(ctx, asSrcX, asSrcY + 10, selSmspX - 18, cardY + 64, animT, P.smem, "a_frag");
+
+        drawArrow(ctx, bsSrcX, bsSrcY + 10, selSmspX + 18, cardY + 64, P.teal, 1.9);
+        drawDotPacket(ctx, bsSrcX, bsSrcY + 10, selSmspX + 18, cardY + 64, (animT + 0.34) % 1, P.teal, "b_frag");
+      }
+
+      // Controls
+      document.querySelectorAll("#kinner-selector .pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#kinner-selector .pill").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          smState.kInner = parseInt(btn.dataset.ki, 10);
+          updateInspector();
+        });
+      });
+
+      document.getElementById("btn-play").addEventListener("click", () => {
+        smState.playing = !smState.playing;
+        document.getElementById("btn-play").textContent = smState.playing ? "Pause k loop" : "Animate k loop";
+      });
+
+      document.getElementById("toggle-analogy").addEventListener("change", (e) => {
+        useAnalogy = e.target.checked;
+        updateInspector();
+      });
+
+      document.getElementById("note-drawer").addEventListener("toggle", () => {
+        setTimeout(notifyHeight, 20);
+      });
+
+      canvas.addEventListener("click", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const mx = ((e.clientX - rect.left) / rect.width) * LOGICAL_W;
+        const my = ((e.clientY - rect.top) / rect.height) * LOGICAL_H;
+        for (const r of threadTileRects) {
+          if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) {
+            smState.selTr = r.tr;
+            smState.selTc = r.tc;
+            updateInspector();
+            break;
+          }
+        }
+      });
+
+      function notifyHeight() {
+        if (window.parent && window.parent !== window) {
+          const h = document.getElementById("widget-root").offsetHeight + 2;
+          window.parent.postMessage({ type: "embed-height", src: "embeds/inside-sm.html", height: h }, "*");
+        }
+      }
+
+      window.addEventListener("resize", () => {
+        setupRetinaCanvas();
+        notifyHeight();
+      });
+
+      let lastTime = performance.now();
+      function tick(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        if (smState.playing) {
+          smState.accumT += dt;
+          if (smState.accumT > 1.15) {
+            smState.accumT = 0;
+            smState.kInner = (smState.kInner + 1) % 4;
+            document.querySelectorAll("#kinner-selector .pill").forEach((b) => {
+              b.classList.toggle("active", parseInt(b.dataset.ki, 10) === smState.kInner);
+            });
+            updateInspector();
+          }
+        }
+        draw(now);
+        requestAnimationFrame(tick);
+      }
+
+      setupRetinaCanvas();
+      updateInspector();
+      requestAnimationFrame(tick);
+      setTimeout(notifyHeight, 60);
+    })();
+  </script>
+</body>
+</html>

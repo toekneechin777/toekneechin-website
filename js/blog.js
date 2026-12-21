@@ -18,6 +18,7 @@
 
 /** Manually list posts here (filename in /posts without extension). */
 const POSTS = [
+  "kernels-and-chips",
   "welcome",
 ];
 
@@ -63,10 +64,40 @@ function parsePost(raw, slug) {
 /**
  * Minimal markdown -> HTML converter.
  * Supports: headings, bold, italic, code blocks, inline code,
- * links, images, lists, blockquotes, paragraphs, hr.
+ * links, images, tables, lists, blockquotes, paragraphs, hr.
  */
 function markdownToHtml(md) {
   let html = md;
+
+  // Side-by-side two-column blocks:
+  // :::side-by-side
+  // ...left markdown...
+  // :::right
+  // ...right markdown...
+  // :::
+  const splits = [];
+  html = html.replace(
+    /^:::side-by-side\r?\n([\s\S]*?)\r?\n:::right\r?\n([\s\S]*?)\r?\n:::$/gm,
+    (m, leftMd, rightMd) => {
+      splits.push(
+        `<div class="article-split"><div class="article-split-col">${markdownToHtml(leftMd.trim())}</div><div class="article-split-col">${markdownToHtml(rightMd.trim())}</div></div>`
+      );
+      return `\u0000S${splits.length - 1}\u0000`;
+    }
+  );
+
+  // Interactive HTML embeds:
+  // :::embed embeds/latency-hiding.html 575
+  html = html.replace(
+    /^:::embed[ \t]+(\S+)(?:[ \t]+(\d+))?[ \t]*$/gm,
+    (m, src, height) => {
+      const h = height || "560";
+      splits.push(
+        `<iframe class="article-embed" src="${src}" data-embed-src="${src}" style="height:${h}px" loading="lazy" scrolling="no" title="Interactive diagram"></iframe>`
+      );
+      return `\u0000S${splits.length - 1}\u0000`;
+    }
+  );
 
   // Code blocks (```lang\n...```)
   html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (m, lang, code) => {
@@ -76,6 +107,19 @@ function markdownToHtml(md) {
       .replace(/>/g, "&gt;");
     return `<pre><code>${escaped}</code></pre>`;
   });
+
+  // Math ($$display$$ and $inline$): stash before other transforms mangle it.
+  // Inline math can't start/end with whitespace or be followed by a digit,
+  // so prose like "$5 and $10" is left alone.
+  const math = [];
+  html = html.replace(
+    /(<pre>[\s\S]*?<\/pre>|`[^`]+`)|\$\$([\s\S]+?)\$\$|\$([^\s$](?:[^$\n]*?[^\s$])?)\$(?!\d)/g,
+    (m, code, display, inline) => {
+      if (code) return code;
+      math.push({ tex: display ?? inline, displayMode: display !== undefined });
+      return `\u0000M${math.length - 1}\u0000`;
+    }
+  );
 
   // Escape remaining HTML
   html = html.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -110,40 +154,105 @@ function markdownToHtml(md) {
     '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
   );
 
-  // Unordered lists
-  html = html.replace(/(?:^|\n)((?:- .+\n?)+)/g, (m, block) => {
+  // Markdown pipe tables
+  const parseTableRow = (line) =>
+    line
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .replace(/\\\|/g, "\u0000PIPE\u0000")
+      .split("|")
+      .map((cell) => cell.trim().replace(/\u0000PIPE\u0000/g, "|"));
+
+  html = html.replace(
+    /(?:^|\n)((?:\|?.+\|.+\n)\|?[\t ]*:?-{3,}:?[\t ]*(?:\|[\t ]*:?-{3,}:?[\t ]*)+\|?(?:\n\|?.+\|.*)+)(?=\n|$)/g,
+    (m, block) => {
+      const lines = block.trim().split("\n");
+      const sepCells = parseTableRow(lines[1]);
+      if (!sepCells.length || !sepCells.every((c) => /^:?-{3,}:?$/.test(c))) {
+        return m;
+      }
+      const aligns = sepCells.map((c) => {
+        if (c.startsWith(":") && c.endsWith(":")) return "center";
+        if (c.endsWith(":")) return "right";
+        if (c.startsWith(":")) return "left";
+        return "";
+      });
+      let headerCells = parseTableRow(lines[0]);
+      let bodyLines = lines.slice(2);
+      // Handle pasted tables that start with a blank header row above the separator
+      if (headerCells.every((c) => c === "") && bodyLines.length > 0) {
+        headerCells = parseTableRow(bodyLines.shift());
+      }
+      const cellAttr = (i) => (aligns[i] ? ` style="text-align:${aligns[i]}"` : "");
+      const thead =
+        "<thead><tr>" +
+        headerCells.map((c, i) => `<th${cellAttr(i)}>${c}</th>`).join("") +
+        "</tr></thead>";
+      const tbody =
+        "<tbody>" +
+        bodyLines
+          .map((line) => {
+            const cells = parseTableRow(line);
+            return (
+              "<tr>" +
+              cells.map((c, i) => `<td${cellAttr(i)}>${c}</td>`).join("") +
+              "</tr>"
+            );
+          })
+          .join("") +
+        "</tbody>";
+      return `\n\n<div class="article-table-wrap"><table>${thead}${tbody}</table></div>\n\n`;
+    }
+  );
+
+  // Unordered lists (preserve surrounding blank lines so following paragraphs get <p> tags)
+  html = html.replace(/(?:^|\n)((?:- .+(?:\n|$))+)/g, (m, block) => {
     const items = block
       .trim()
       .split("\n")
       .map((l) => l.replace(/^- /, "").trim())
       .map((l) => `  <li>${l}</li>`)
       .join("\n");
-    return `\n<ul>\n${items}\n</ul>`;
+    return `\n\n<ul>\n${items}\n</ul>\n\n`;
   });
 
   // Ordered lists
-  html = html.replace(/(?:^|\n)((?:\d+\. .+\n?)+)/g, (m, block) => {
+  html = html.replace(/(?:^|\n)((?:\d+\. .+(?:\n|$))+)/g, (m, block) => {
     const items = block
       .trim()
       .split("\n")
       .map((l) => l.replace(/^\d+\. /, "").trim())
       .map((l) => `  <li>${l}</li>`)
       .join("\n");
-    return `\n<ol>\n${items}\n</ol>`;
+    return `\n\n<ol>\n${items}\n</ol>\n\n`;
   });
 
   // Paragraphs (lines not already wrapped in tags)
   html = html
-    .split("\n\n")
+    .split(/\n{2,}/)
     .map((block) => {
       const trimmed = block.trim();
       if (!trimmed) return "";
-      if (/^<(h\d|ul|ol|pre|blockquote|hr|img)/.test(trimmed)) return trimmed;
+      if (/^(<(h\d|ul|ol|pre|blockquote|hr|img|div)|\u0000S\d+\u0000$)/.test(trimmed)) return trimmed;
       return `<p>${trimmed.replace(/\n/g, "<br>")}</p>`;
     })
+    .filter(Boolean)
     .join("\n");
 
+  html = html.replace(/\u0000M(\d+)\u0000/g, (m, i) => renderMath(math[i]));
+  html = html.replace(/\u0000S(\d+)\u0000/g, (m, i) => splits[i]);
+
   return html;
+}
+
+/** Render a TeX snippet with KaTeX, falling back to the raw source. */
+function renderMath({ tex, displayMode }) {
+  if (window.katex) {
+    return katex.renderToString(tex.trim(), { displayMode, throwOnError: false });
+  }
+  const escaped = tex.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return displayMode ? `$$${escaped}$$` : `$${escaped}$`;
 }
 
 /** Format date string nicely. */
@@ -313,4 +422,16 @@ window.renderPost = renderPost;
 window.renderRecentFeed = renderRecentFeed;
 window.markdownToHtml = markdownToHtml;
 window.formatDate = formatDate;
+
+if (typeof window !== "undefined" && window.addEventListener) {
+  window.addEventListener("message", (event) => {
+    const data = event.data;
+    if (!data || data.type !== "embed-height" || typeof data.height !== "number") return;
+    document.querySelectorAll("iframe.article-embed").forEach((frame) => {
+      if (frame.contentWindow === event.source) {
+        frame.style.height = `${Math.ceil(data.height)}px`;
+      }
+    });
+  });
+}
 

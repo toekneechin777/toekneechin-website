@@ -1,0 +1,325 @@
+<svg viewBox="0 0 710 607" width="710" height="607" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="roofline-title roofline-desc">
+  <title id="roofline-title">NVIDIA H100 SXM Roofline Model</title>
+  <desc id="roofline-desc">Textbook log-log roofline plot for NVIDIA H100 SXM (3.35 TB/s HBM3, 67 TFLOP/s FP32 CUDA Cores, 989 TFLOP/s BF16 Tensor Cores) comparing naive BF16 matmul (0.5 FLOPs/byte), 128x128 tiled matmul (64 FLOPs/byte), and ideal reuse at N=1024 (341 FLOPs/byte).</desc>
+
+  <!-- Warm textbook paper canvas -->
+  <rect x="0.5" y="0.5" width="709" height="606" rx="6" fill="#faf8f4" stroke="#d8d2c7" stroke-width="1"/>
+
+  <!-- Plot background (crisp white inside axes) -->
+  <rect x="86.0" y="74.0" width="580.0" height="454.8" fill="#ffffff"/>
+
+  <!-- Title & subtitle (understated textbook header) -->
+  <text x="86.0" y="34" font-family="Georgia, Cambria, 'Times New Roman', Times, serif" fill="#1b2028" font-size="18.5" font-weight="700">
+    NVIDIA H100 SXM Roofline Model
+  </text>
+  <text x="86.0" y="54" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#596370" font-size="11.5">
+    Log–log scale (1:1 decades) · HBM3: 3.35 TB/s · Dense peaks: 67 TFLOP/s (FP32), 989 TFLOP/s (BF16 Tensor Core)
+  </text>
+
+  <!-- Very subtle region tints under BF16 roofline -->
+  <polygon points="86.0,528.8 86.0,523.3 488.5,120.7 488.5,528.8"
+           fill="#edf3f8" opacity="0.65"/>
+  <rect x="488.5" y="120.7" width="177.5" height="408.1"
+        fill="#eef6f0" opacity="0.65"/>
+
+  <!-- Minor & major log gridlines -->
+  <g stroke="#f1eee8" stroke-width="0.75">
+    <line x1="120.9" y1="74.0" x2="120.9" y2="528.8"/>
+    <line x1="141.3" y1="74.0" x2="141.3" y2="528.8"/>
+    <line x1="155.8" y1="74.0" x2="155.8" y2="528.8"/>
+    <line x1="167.1" y1="74.0" x2="167.1" y2="528.8"/>
+    <line x1="176.3" y1="74.0" x2="176.3" y2="528.8"/>
+    <line x1="184.0" y1="74.0" x2="184.0" y2="528.8"/>
+    <line x1="190.8" y1="74.0" x2="190.8" y2="528.8"/>
+    <line x1="196.7" y1="74.0" x2="196.7" y2="528.8"/>
+    <line x1="236.9" y1="74.0" x2="236.9" y2="528.8"/>
+    <line x1="257.3" y1="74.0" x2="257.3" y2="528.8"/>
+    <line x1="271.8" y1="74.0" x2="271.8" y2="528.8"/>
+    <line x1="283.1" y1="74.0" x2="283.1" y2="528.8"/>
+    <line x1="292.3" y1="74.0" x2="292.3" y2="528.8"/>
+    <line x1="300.0" y1="74.0" x2="300.0" y2="528.8"/>
+    <line x1="306.8" y1="74.0" x2="306.8" y2="528.8"/>
+    <line x1="312.7" y1="74.0" x2="312.7" y2="528.8"/>
+    <line x1="352.9" y1="74.0" x2="352.9" y2="528.8"/>
+    <line x1="373.3" y1="74.0" x2="373.3" y2="528.8"/>
+    <line x1="387.8" y1="74.0" x2="387.8" y2="528.8"/>
+    <line x1="399.1" y1="74.0" x2="399.1" y2="528.8"/>
+    <line x1="408.3" y1="74.0" x2="408.3" y2="528.8"/>
+    <line x1="416.0" y1="74.0" x2="416.0" y2="528.8"/>
+    <line x1="422.8" y1="74.0" x2="422.8" y2="528.8"/>
+    <line x1="428.7" y1="74.0" x2="428.7" y2="528.8"/>
+    <line x1="468.9" y1="74.0" x2="468.9" y2="528.8"/>
+    <line x1="489.3" y1="74.0" x2="489.3" y2="528.8"/>
+    <line x1="503.8" y1="74.0" x2="503.8" y2="528.8"/>
+    <line x1="515.1" y1="74.0" x2="515.1" y2="528.8"/>
+    <line x1="524.3" y1="74.0" x2="524.3" y2="528.8"/>
+    <line x1="532.0" y1="74.0" x2="532.0" y2="528.8"/>
+    <line x1="538.8" y1="74.0" x2="538.8" y2="528.8"/>
+    <line x1="544.7" y1="74.0" x2="544.7" y2="528.8"/>
+    <line x1="584.9" y1="74.0" x2="584.9" y2="528.8"/>
+    <line x1="605.3" y1="74.0" x2="605.3" y2="528.8"/>
+    <line x1="619.8" y1="74.0" x2="619.8" y2="528.8"/>
+    <line x1="631.1" y1="74.0" x2="631.1" y2="528.8"/>
+    <line x1="640.3" y1="74.0" x2="640.3" y2="528.8"/>
+    <line x1="648.0" y1="74.0" x2="648.0" y2="528.8"/>
+    <line x1="654.8" y1="74.0" x2="654.8" y2="528.8"/>
+    <line x1="660.7" y1="74.0" x2="660.7" y2="528.8"/>
+    <line x1="86.0" y1="528.8" x2="666.0" y2="528.8"/>
+    <line x1="86.0" y1="514.3" x2="666.0" y2="514.3"/>
+    <line x1="86.0" y1="503.1" x2="666.0" y2="503.1"/>
+    <line x1="86.0" y1="493.9" x2="666.0" y2="493.9"/>
+    <line x1="86.0" y1="486.1" x2="666.0" y2="486.1"/>
+    <line x1="86.0" y1="479.4" x2="666.0" y2="479.4"/>
+    <line x1="86.0" y1="473.5" x2="666.0" y2="473.5"/>
+    <line x1="86.0" y1="433.2" x2="666.0" y2="433.2"/>
+    <line x1="86.0" y1="412.8" x2="666.0" y2="412.8"/>
+    <line x1="86.0" y1="398.3" x2="666.0" y2="398.3"/>
+    <line x1="86.0" y1="387.1" x2="666.0" y2="387.1"/>
+    <line x1="86.0" y1="377.9" x2="666.0" y2="377.9"/>
+    <line x1="86.0" y1="370.1" x2="666.0" y2="370.1"/>
+    <line x1="86.0" y1="363.4" x2="666.0" y2="363.4"/>
+    <line x1="86.0" y1="357.5" x2="666.0" y2="357.5"/>
+    <line x1="86.0" y1="317.2" x2="666.0" y2="317.2"/>
+    <line x1="86.0" y1="296.8" x2="666.0" y2="296.8"/>
+    <line x1="86.0" y1="282.3" x2="666.0" y2="282.3"/>
+    <line x1="86.0" y1="271.1" x2="666.0" y2="271.1"/>
+    <line x1="86.0" y1="261.9" x2="666.0" y2="261.9"/>
+    <line x1="86.0" y1="254.1" x2="666.0" y2="254.1"/>
+    <line x1="86.0" y1="247.4" x2="666.0" y2="247.4"/>
+    <line x1="86.0" y1="241.5" x2="666.0" y2="241.5"/>
+    <line x1="86.0" y1="201.2" x2="666.0" y2="201.2"/>
+    <line x1="86.0" y1="180.8" x2="666.0" y2="180.8"/>
+    <line x1="86.0" y1="166.3" x2="666.0" y2="166.3"/>
+    <line x1="86.0" y1="155.1" x2="666.0" y2="155.1"/>
+    <line x1="86.0" y1="145.9" x2="666.0" y2="145.9"/>
+    <line x1="86.0" y1="138.1" x2="666.0" y2="138.1"/>
+    <line x1="86.0" y1="131.4" x2="666.0" y2="131.4"/>
+    <line x1="86.0" y1="125.5" x2="666.0" y2="125.5"/>
+    <line x1="86.0" y1="85.2" x2="666.0" y2="85.2"/>
+  </g>
+  <g stroke="#e2ddd3" stroke-width="1">
+    <line x1="86.0" y1="74.0" x2="86.0" y2="528.8"/>
+    <line x1="202.0" y1="74.0" x2="202.0" y2="528.8"/>
+    <line x1="318.0" y1="74.0" x2="318.0" y2="528.8"/>
+    <line x1="434.0" y1="74.0" x2="434.0" y2="528.8"/>
+    <line x1="550.0" y1="74.0" x2="550.0" y2="528.8"/>
+    <line x1="666.0" y1="74.0" x2="666.0" y2="528.8"/>
+    <line x1="86.0" y1="468.2" x2="666.0" y2="468.2"/>
+    <line x1="86.0" y1="352.2" x2="666.0" y2="352.2"/>
+    <line x1="86.0" y1="236.2" x2="666.0" y2="236.2"/>
+    <line x1="86.0" y1="120.2" x2="666.0" y2="120.2"/>
+  </g>
+
+  <!-- Ridge vertical reference lines -->
+  <line x1="352.9" y1="256.3" x2="352.9" y2="528.8"
+        stroke="#6b5b95" stroke-width="1" stroke-dasharray="3,3" opacity="0.8"/>
+  <line x1="488.5" y1="120.7" x2="488.5" y2="528.8"
+        stroke="#1d4e89" stroke-width="1" stroke-dasharray="3,3" opacity="0.8"/>
+
+  <!-- FP32 CUDA Core ceiling (dashed slate purple) -->
+  <line x1="352.9" y1="256.3" x2="666.0" y2="256.3"
+        stroke="#6b5b95" stroke-width="2" stroke-dasharray="6,4"/>
+
+  <!-- BF16 Tensor Core roofline (solid textbook navy) -->
+  <polyline points="86.0,523.3 488.5,120.7 666.0,120.7"
+            fill="none" stroke="#1d4e89" stroke-width="2.6" stroke-linejoin="round"/>
+
+  <!-- Ceiling labels (directly above each plateau) -->
+  <text x="658.0" y="111.7" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#1d4e89" font-size="11.5" font-weight="600" text-anchor="end">
+    BF16 Tensor Core peak (989 TFLOP/s)
+  </text>
+  <text x="658.0" y="248.3" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#5c4d84" font-size="11" font-weight="600" text-anchor="end">
+    FP32 CUDA peak (67 TFLOP/s)
+  </text>
+
+  <!-- Bandwidth ceiling label (exact 45-degree angle) -->
+  <text x="251.6" y="339.7" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#1d4e89" font-size="11.5" font-weight="600"
+        transform="rotate(-45 251.6 339.7)" text-anchor="middle">
+    HBM3 bandwidth ceiling (3.35 TB/s)
+  </text>
+
+  <!-- Calm textbook region annotations (cleanly below 1000 gridline) -->
+  <text x="104.0" y="148.2" font-family="Georgia, Cambria, 'Times New Roman', Times, serif" font-style="italic" fill="#3a526c" font-size="13.5" font-weight="700">
+    Memory-bound region
+  </text>
+  <text x="104.0" y="165.2" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#5b6673" font-size="11">
+    Limited by HBM3 bandwidth
+  </text>
+
+  <text x="577.3" y="348.3" font-family="Georgia, Cambria, 'Times New Roman', Times, serif" font-style="italic" fill="#2a6242" font-size="13" font-weight="700" text-anchor="middle">
+    Compute-bound
+  </text>
+  <text x="577.3" y="364.3" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#5b6673" font-size="10.5" text-anchor="middle">
+    (BF16 Tensor Cores)
+  </text>
+
+  <!-- Ridge point labels inside bottom of plot (clean ink text, zero collision with 10/100/1000) -->
+  <text x="357.9" y="518.8" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#5c4d84" font-size="10.5">
+    ridge ≈ 20
+  </text>
+  <text x="482.5" y="518.8" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#1d4e89" font-size="10.5" text-anchor="end">
+    ridge ≈ 295
+  </text>
+
+  <!-- Ridge knee markers (classic hollow circles) -->
+  <circle cx="352.9" cy="256.3" r="3.5" fill="#ffffff" stroke="#6b5b95" stroke-width="1.8"/>
+  <circle cx="488.5" cy="120.7" r="3.5" fill="#ffffff" stroke="#1d4e89" stroke-width="1.8"/>
+
+  <!-- Point 1: Naive BF16 matmul (B = 1) - fits cleanly left of ridge=20 vertical line -->
+  <g>
+    <circle cx="167.1" cy="442.2" r="4.8" fill="#b9382c" stroke="#ffffff" stroke-width="1.5"/>
+    <line x1="173.1" y1="445.2" x2="189.1" y2="453.2" stroke="#b9382c" stroke-width="1"/>
+    <text x="193.1" y="455.2" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#9e2a20" font-size="11.5" font-weight="600">
+      Naive BF16 matmul (B = 1)
+    </text>
+    <text x="193.1" y="470.2" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#596370" font-size="10.5">
+      AI = 0.5 → 1.7 TFLOP/s (0.2%)
+    </text>
+  </g>
+
+  <!-- Point 2: Classic 128x128 tile (no L2 reuse) -->
+  <g>
+    <circle cx="411.5" cy="197.7" r="4.8" fill="#b7791f" stroke="#ffffff" stroke-width="1.5"/>
+    <line x1="405.5" y1="193.7" x2="385.5" y2="179.7" stroke="#b7791f" stroke-width="1"/>
+    <text x="381.5" y="177.7" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#8c5a11" font-size="11.5" font-weight="600" text-anchor="end">
+      128×128 tile, HBM only (B / b)
+    </text>
+    <text x="381.5" y="192.7" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#596370" font-size="10.5" text-anchor="end">
+      AI = 64 → 214 TFLOP/s (22% peak)
+    </text>
+  </g>
+
+  <!-- Point 3: Ideal reuse (N = 1024, AI = N/3 ≈ 341) -->
+  <g>
+    <circle cx="495.8" cy="120.7" r="4.8" fill="#2a7b4f" stroke="#ffffff" stroke-width="1.5"/>
+    <line x1="498.8" y1="126.7" x2="509.8" y2="156.7" stroke="#2a7b4f" stroke-width="1"/>
+    <text x="498.5" y="171.7" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#1f633e" font-size="11.5" font-weight="600">
+      Ideal reuse (N = 1024)
+    </text>
+    <text x="498.5" y="186.7" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#596370" font-size="10.5">
+      AI = N/3 ≈ 341 → 989 TFLOP/s
+    </text>
+  </g>
+
+  <!-- Full textbook box frame around plot area -->
+  <rect x="86.0" y="74.0" width="580.0" height="454.8"
+        fill="none" stroke="#2c333d" stroke-width="1.25"/>
+
+  <!-- Inward tick marks -->
+  <g stroke="#2c333d" stroke-width="1.1">
+    <line x1="86.0" y1="528.8" x2="86.0" y2="522.8"/>
+    <line x1="202.0" y1="528.8" x2="202.0" y2="522.8"/>
+    <line x1="318.0" y1="528.8" x2="318.0" y2="522.8"/>
+    <line x1="434.0" y1="528.8" x2="434.0" y2="522.8"/>
+    <line x1="550.0" y1="528.8" x2="550.0" y2="522.8"/>
+    <line x1="666.0" y1="528.8" x2="666.0" y2="522.8"/>
+    <line x1="86.0" y1="468.2" x2="92.0" y2="468.2"/>
+    <line x1="86.0" y1="352.2" x2="92.0" y2="352.2"/>
+    <line x1="86.0" y1="236.2" x2="92.0" y2="236.2"/>
+    <line x1="86.0" y1="120.2" x2="92.0" y2="120.2"/>
+  </g>
+  <g stroke="#6c7582" stroke-width="0.8">
+    <line x1="120.9" y1="528.8" x2="120.9" y2="525.6"/>
+    <line x1="141.3" y1="528.8" x2="141.3" y2="525.6"/>
+    <line x1="155.8" y1="528.8" x2="155.8" y2="525.6"/>
+    <line x1="167.1" y1="528.8" x2="167.1" y2="525.6"/>
+    <line x1="176.3" y1="528.8" x2="176.3" y2="525.6"/>
+    <line x1="184.0" y1="528.8" x2="184.0" y2="525.6"/>
+    <line x1="190.8" y1="528.8" x2="190.8" y2="525.6"/>
+    <line x1="196.7" y1="528.8" x2="196.7" y2="525.6"/>
+    <line x1="236.9" y1="528.8" x2="236.9" y2="525.6"/>
+    <line x1="257.3" y1="528.8" x2="257.3" y2="525.6"/>
+    <line x1="271.8" y1="528.8" x2="271.8" y2="525.6"/>
+    <line x1="283.1" y1="528.8" x2="283.1" y2="525.6"/>
+    <line x1="292.3" y1="528.8" x2="292.3" y2="525.6"/>
+    <line x1="300.0" y1="528.8" x2="300.0" y2="525.6"/>
+    <line x1="306.8" y1="528.8" x2="306.8" y2="525.6"/>
+    <line x1="312.7" y1="528.8" x2="312.7" y2="525.6"/>
+    <line x1="352.9" y1="528.8" x2="352.9" y2="525.6"/>
+    <line x1="373.3" y1="528.8" x2="373.3" y2="525.6"/>
+    <line x1="387.8" y1="528.8" x2="387.8" y2="525.6"/>
+    <line x1="399.1" y1="528.8" x2="399.1" y2="525.6"/>
+    <line x1="408.3" y1="528.8" x2="408.3" y2="525.6"/>
+    <line x1="416.0" y1="528.8" x2="416.0" y2="525.6"/>
+    <line x1="422.8" y1="528.8" x2="422.8" y2="525.6"/>
+    <line x1="428.7" y1="528.8" x2="428.7" y2="525.6"/>
+    <line x1="468.9" y1="528.8" x2="468.9" y2="525.6"/>
+    <line x1="489.3" y1="528.8" x2="489.3" y2="525.6"/>
+    <line x1="503.8" y1="528.8" x2="503.8" y2="525.6"/>
+    <line x1="515.1" y1="528.8" x2="515.1" y2="525.6"/>
+    <line x1="524.3" y1="528.8" x2="524.3" y2="525.6"/>
+    <line x1="532.0" y1="528.8" x2="532.0" y2="525.6"/>
+    <line x1="538.8" y1="528.8" x2="538.8" y2="525.6"/>
+    <line x1="544.7" y1="528.8" x2="544.7" y2="525.6"/>
+    <line x1="584.9" y1="528.8" x2="584.9" y2="525.6"/>
+    <line x1="605.3" y1="528.8" x2="605.3" y2="525.6"/>
+    <line x1="619.8" y1="528.8" x2="619.8" y2="525.6"/>
+    <line x1="631.1" y1="528.8" x2="631.1" y2="525.6"/>
+    <line x1="640.3" y1="528.8" x2="640.3" y2="525.6"/>
+    <line x1="648.0" y1="528.8" x2="648.0" y2="525.6"/>
+    <line x1="654.8" y1="528.8" x2="654.8" y2="525.6"/>
+    <line x1="660.7" y1="528.8" x2="660.7" y2="525.6"/>
+    <line x1="86.0" y1="528.8" x2="89.2" y2="528.8"/>
+    <line x1="86.0" y1="514.3" x2="89.2" y2="514.3"/>
+    <line x1="86.0" y1="503.1" x2="89.2" y2="503.1"/>
+    <line x1="86.0" y1="493.9" x2="89.2" y2="493.9"/>
+    <line x1="86.0" y1="486.1" x2="89.2" y2="486.1"/>
+    <line x1="86.0" y1="479.4" x2="89.2" y2="479.4"/>
+    <line x1="86.0" y1="473.5" x2="89.2" y2="473.5"/>
+    <line x1="86.0" y1="433.2" x2="89.2" y2="433.2"/>
+    <line x1="86.0" y1="412.8" x2="89.2" y2="412.8"/>
+    <line x1="86.0" y1="398.3" x2="89.2" y2="398.3"/>
+    <line x1="86.0" y1="387.1" x2="89.2" y2="387.1"/>
+    <line x1="86.0" y1="377.9" x2="89.2" y2="377.9"/>
+    <line x1="86.0" y1="370.1" x2="89.2" y2="370.1"/>
+    <line x1="86.0" y1="363.4" x2="89.2" y2="363.4"/>
+    <line x1="86.0" y1="357.5" x2="89.2" y2="357.5"/>
+    <line x1="86.0" y1="317.2" x2="89.2" y2="317.2"/>
+    <line x1="86.0" y1="296.8" x2="89.2" y2="296.8"/>
+    <line x1="86.0" y1="282.3" x2="89.2" y2="282.3"/>
+    <line x1="86.0" y1="271.1" x2="89.2" y2="271.1"/>
+    <line x1="86.0" y1="261.9" x2="89.2" y2="261.9"/>
+    <line x1="86.0" y1="254.1" x2="89.2" y2="254.1"/>
+    <line x1="86.0" y1="247.4" x2="89.2" y2="247.4"/>
+    <line x1="86.0" y1="241.5" x2="89.2" y2="241.5"/>
+    <line x1="86.0" y1="201.2" x2="89.2" y2="201.2"/>
+    <line x1="86.0" y1="180.8" x2="89.2" y2="180.8"/>
+    <line x1="86.0" y1="166.3" x2="89.2" y2="166.3"/>
+    <line x1="86.0" y1="155.1" x2="89.2" y2="155.1"/>
+    <line x1="86.0" y1="145.9" x2="89.2" y2="145.9"/>
+    <line x1="86.0" y1="138.1" x2="89.2" y2="138.1"/>
+    <line x1="86.0" y1="131.4" x2="89.2" y2="131.4"/>
+    <line x1="86.0" y1="125.5" x2="89.2" y2="125.5"/>
+    <line x1="86.0" y1="85.2" x2="89.2" y2="85.2"/>
+  </g>
+
+  <!-- Axis tick labels -->
+  <g font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#2c333d" font-size="11" text-anchor="middle">
+    <text x="86.0" y="547.8">0.1</text>
+    <text x="202.0" y="547.8">1</text>
+    <text x="318.0" y="547.8">10</text>
+    <text x="434.0" y="547.8">100</text>
+    <text x="550.0" y="547.8">1000</text>
+    <text x="666.0" y="547.8">10,000</text>
+  </g>
+  <g font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" fill="#2c333d" font-size="11" text-anchor="end">
+    <text x="76.0" y="472.2">1</text>
+    <text x="76.0" y="356.2">10</text>
+    <text x="76.0" y="240.2">100</text>
+    <text x="76.0" y="124.2">1000</text>
+  </g>
+
+  <!-- Axis titles -->
+  <text x="376.0" y="572.8" font-family="Georgia, Cambria, 'Times New Roman', Times, serif" fill="#1b2028" font-size="13" font-weight="700" text-anchor="middle">
+    Arithmetic Intensity, <tspan font-style="italic">AI</tspan> (FLOPs / byte from HBM)
+  </text>
+  <text x="26" y="301.4" font-family="Georgia, Cambria, 'Times New Roman', Times, serif" fill="#1b2028" font-size="13" font-weight="700"
+        transform="rotate(-90 26 301.4)" text-anchor="middle">
+    Attainable Performance (TFLOP/s)
+  </text>
+
+  <!-- Bottom equation note (classic textbook footnote) -->
+  <text x="376.0" y="595" font-family="Georgia, Cambria, 'Times New Roman', Times, serif" font-style="italic" fill="#596370" font-size="11" text-anchor="middle">
+    P(AI) = min(Peak FLOP/s,  BW × AI)
+  </text>
+</svg>

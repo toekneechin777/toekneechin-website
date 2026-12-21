@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Latency Hiding &amp; Occupancy — SMSP Warp Scheduler</title>
+  <style>
+    :root {
+      --paper: #faf8f4;
+      --white: #ffffff;
+      --tint: #f4f1ea;
+      --border: #d8d2c7;
+      --border-strong: #bdb5a7;
+      --ink: #1b2028;
+      --muted: #596370;
+      --faint: #8c94a0;
+      --navy: #1d4e89;
+      --plum: #6b5b95;
+      --teal: #1f7a8c;
+      --ochre: #b7791f;
+      --green: #2a7b4f;
+      --red: #b9382c;
+      --serif: Georgia, Cambria, "Times New Roman", Times, serif;
+      --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      background: transparent;
+      color: var(--ink);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .widget {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px 22px 18px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .title {
+      font-family: var(--serif);
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.25;
+    }
+
+    .subtitle {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    /* Overcooked analogy toggle */
+    .analogy-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--ink);
+      background: var(--white);
+      border: 1px solid var(--border);
+      padding: 5px 10px 5px 7px;
+      border-radius: 999px;
+      transition: border-color 0.15s;
+    }
+
+    .analogy-toggle:hover {
+      border-color: var(--navy);
+    }
+
+    .analogy-toggle input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .toggle-track {
+      position: relative;
+      width: 30px;
+      height: 17px;
+      border-radius: 999px;
+      background: #cfc8bc;
+      transition: background 0.18s;
+      flex-shrink: 0;
+    }
+
+    .toggle-thumb {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--white);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+      transition: transform 0.18s;
+    }
+
+    .analogy-toggle input:checked + .toggle-track {
+      background: var(--navy);
+    }
+
+    .analogy-toggle input:checked + .toggle-track .toggle-thumb {
+      transform: translateX(13px);
+    }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--tint);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--sans);
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .pill:hover {
+      color: var(--ink);
+    }
+
+    .pill.active {
+      background: var(--white);
+      color: var(--navy);
+      border-color: var(--border);
+      box-shadow: 0 1px 2px rgba(27, 32, 40, 0.06);
+    }
+
+    .playback {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn {
+      appearance: none;
+      font-family: var(--sans);
+      font-size: 0.77rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 5px;
+      border: 1px solid var(--border-strong);
+      background: var(--white);
+      color: var(--ink);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .btn:hover {
+      background: var(--tint);
+      border-color: var(--ink);
+    }
+
+    .btn.primary {
+      background: var(--navy);
+      border-color: var(--navy);
+      color: var(--white);
+    }
+
+    .btn.primary:hover {
+      background: #163d6c;
+      border-color: #163d6c;
+    }
+
+    /* Canvas box */
+    .canvas-wrap {
+      background: var(--white);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      cursor: pointer;
+    }
+
+    /* Metrics strip */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .metric {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 8px 10px;
+    }
+
+    .metric-label {
+      font-size: 0.68rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+
+    .metric-val {
+      font-family: var(--mono);
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--ink);
+      margin-top: 2px;
+    }
+
+    .metric-val.good { color: var(--green); }
+    .metric-val.bad  { color: var(--red); }
+    .metric-val.navy { color: var(--navy); }
+
+    /* Narration */
+    .narration {
+      margin-top: 11px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      font-size: 0.82rem;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+
+    .narration strong {
+      color: var(--ink);
+    }
+
+    @media (max-width: 640px) {
+      .widget {
+        padding: 14px 14px 12px;
+      }
+      .metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="widget" id="widget-root">
+    <div class="header">
+      <div>
+        <div class="title" id="w-title">SMSP Warp Scheduler: 0-Cycle Latency Hiding</div>
+        <div class="subtitle" id="w-subtitle">
+          Greedy-Then-Oldest (GTO) issue · 7-cycle wait stands in for ~400–600-cycle HBM fetch · click timeline to scrub
+        </div>
+      </div>
+      <label class="analogy-toggle" title="Switch labels between pure GPU terms and Overcooked kitchen metaphors">
+        <input type="checkbox" id="toggle-analogy" checked />
+        <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        <span>Overcooked analogy</span>
+      </label>
+    </div>
+
+    <div class="toolbar">
+      <div class="segmented" id="warps-selector">
+        <button class="pill" data-warps="1">1 warp / SMSP</button>
+        <button class="pill" data-warps="2">2 warps / SMSP</button>
+        <button class="pill active" data-warps="4">4 warps / SMSP</button>
+      </div>
+      <div class="playback">
+        <button id="btn-play" class="btn primary">Pause</button>
+        <button id="btn-step" class="btn">Step →</button>
+        <button id="btn-reset" class="btn">Reset</button>
+      </div>
+    </div>
+
+    <div class="canvas-wrap">
+      <canvas id="latency-canvas"></canvas>
+    </div>
+
+    <div class="metrics">
+      <div class="metric">
+        <div class="metric-label">Cycle</div>
+        <div class="metric-val" id="lat-cycle">1 / 48</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label" id="lbl-busy">SMSP Busy</div>
+        <div class="metric-val good" id="lat-busy">0%</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Stall Bubbles</div>
+        <div class="metric-val bad" id="lat-stall">0%</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Issuing Now</div>
+        <div class="metric-val navy" id="lat-active">—</div>
+      </div>
+    </div>
+
+    <div class="narration" id="lat-narration"></div>
+  </div>
+
+  <script>
+    (() => {
+      // Shared textbook ink & paper palette (matches Figure 1 roofline & Figure 2 pyramid)
+      const C = {
+        paper: "#ffffff",
+        tint: "#f7f5f0",
+        disabledBg: "#f9f8f5",
+        ink: "#1b2028",
+        muted: "#596370",
+        faint: "#99a0aa",
+        rule: "#ddd7cc",
+        ruleStrong: "#c5bdb0",
+        navy: "#1d4e89",
+        plum: "#6b5b95",
+        teal: "#1f7a8c",
+        ochre: "#b7791f",
+        green: "#2a7b4f",
+        red: "#b9382c",
+        wait: "#dfd9ce",
+        ready: "rgba(29, 78, 137, 0.13)",
+      };
+
+      const WARP_COLORS = [C.navy, C.plum, C.teal, C.ochre];
+
+      const TOTAL_CYCLES = 48;
+      const MEM_WAIT = 7;
+      const FMAS_PER_LOAD = 3;
+
+      const LOGICAL_W = 860;
+      const LOGICAL_H = 368;
+
+      const canvas = document.getElementById("latency-canvas");
+      const ctx = canvas.getContext("2d");
+
+      let useAnalogy = true;
+      const state = {
+        numWarps: 4,
+        cycle: 0,
+        playing: true,
+        accumMs: 0,
+        schedule: [],
+      };
+
+      function setupRetinaCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        canvas.width = Math.round(LOGICAL_W * dpr);
+        canvas.height = Math.round(LOGICAL_H * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function roundRect(c, x, y, w, h, r) {
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.arcTo(x + w, y, x + w, y + h, r);
+        c.arcTo(x + w, y + h, x, y + h, r);
+        c.arcTo(x, y + h, x, y, r);
+        c.arcTo(x, y, x + w, y, r);
+        c.closePath();
+      }
+
+      // Real GPU GTO (Greedy-Then-Oldest) warp scheduler:
+      // Stay with the active ready warp until it issues a long-latency load,
+      // then switch in 0 cycles to the next eligible warp.
+      function buildSchedule(numWarps) {
+        const warps = Array.from({ length: numWarps }, () => ({ pc: 0, waitUntil: 0 }));
+        const sched = [];
+        let curW = 0;
+
+        for (let cyc = 0; cyc < TOTAL_CYCLES; cyc++) {
+          let chosen = -1;
+          let chosenOp = "STALL";
+          for (let off = 0; off < numWarps; off++) {
+            const w = (curW + off) % numWarps;
+            if (warps[w].waitUntil <= cyc) {
+              chosen = w;
+              curW = w;
+              if (warps[w].pc === 0) {
+                chosenOp = "LD";
+                warps[w].waitUntil = cyc + 1 + MEM_WAIT;
+                warps[w].pc = 1;
+                curW = (w + 1) % numWarps;
+              } else {
+                chosenOp = "FMA";
+                warps[w].pc = (warps[w].pc + 1) % (1 + FMAS_PER_LOAD);
+              }
+              break;
+            }
+          }
+          const states = warps.map((w, idx) => {
+            if (idx === chosen) return chosenOp;
+            return w.waitUntil > cyc ? "WAIT" : "READY";
+          });
+          sched.push({ chosen, chosenOp, states });
+        }
+        return sched;
+      }
+
+      function updateCopy() {
+        document.getElementById("w-title").textContent = useAnalogy
+          ? "Cooking Station (SMSP) Scheduler: 0-Cycle Squad Switching"
+          : "SMSP Warp Scheduler: 0-Cycle Latency Hiding";
+
+        document.getElementById("lbl-busy").textContent = useAnalogy ? "Stove Busy" : "SMSP Busy";
+
+        const pills = document.querySelectorAll("#warps-selector .pill");
+        pills.forEach((btn) => {
+          const n = parseInt(btn.dataset.warps, 10);
+          if (useAnalogy) {
+            btn.textContent = n === 1 ? "1 squad (1 warp)" : `${n} squads (${n} warps)`;
+          } else {
+            btn.textContent = n === 1 ? "1 warp / SMSP" : `${n} warps / SMSP`;
+          }
+        });
+
+        const nar = document.getElementById("lat-narration");
+        if (useAnalogy) {
+          nar.innerHTML =
+            state.numWarps === 1
+              ? `<strong>Low occupancy (1 squad):</strong> When Squad 0 walks to the freezer (HBM), nobody else is ready—so the stove sits idle (red stall bubbles) for <strong>65%</strong> of the timeline.`
+              : state.numWarps === 2
+              ? `<strong>Moderate occupancy (2 squads):</strong> Squad 1 cooks while Squad 0 waits on the freezer, cutting stall time in half—but both still end up waiting simultaneously at times.`
+              : `<strong>High occupancy (4 squads):</strong> After the brief cold start, whenever a squad leaves for the freezer another ready squad steps up to the stove in <strong>0 cycles</strong>—reaching <strong>100% steady-state utilization</strong>.`;
+        } else {
+          nar.innerHTML =
+            state.numWarps === 1
+              ? `<strong>Low occupancy (1 warp/SMSP):</strong> Every global load leaves the SMSP completely stalled (red bubbles) for the full memory latency—only <strong>~35%</strong> active.`
+              : state.numWarps === 2
+              ? `<strong>Moderate occupancy (2 warps/SMSP):</strong> Overlapping a second warp doubles busy cycles, but 2 warps still aren't enough to completely cover the memory latency.`
+              : `<strong>High occupancy (4 warps/SMSP):</strong> After the initial cold-start loads return, the GTO warp scheduler switches to another eligible warp in <strong>0 cycles</strong>—completely hiding memory latency in steady state.`;
+        }
+        notifyHeight();
+      }
+
+      function reset(numWarps) {
+        state.numWarps = numWarps;
+        state.schedule = buildSchedule(numWarps);
+        state.cycle = 0;
+        state.accumMs = 0;
+        updateCopy();
+        draw();
+      }
+
+      const LEFT_X = 114;
+      const RIGHT_PAD = 22;
+
+      function draw() {
+        const W = LOGICAL_W;
+        const H = LOGICAL_H;
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = C.paper;
+        ctx.fillRect(0, 0, W, H);
+
+        const cur = Math.min(state.cycle, TOTAL_CYCLES - 1);
+        const plotW = W - LEFT_X - RIGHT_PAD;
+        const colW = plotW / TOTAL_CYCLES;
+
+        // Top legend row
+        ctx.textAlign = "left";
+        ctx.font = "600 11.5px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = C.ink;
+        ctx.fillText("Cycle timeline →", LEFT_X, 24);
+
+        const legend = [
+          { color: C.ochre, label: useAnalogy ? "Walk to Freezer (LD)" : "Issue Load (LD)" },
+          { color: C.green, label: useAnalogy ? "Cook at Stove (FMA)" : "Issue Math (FMA)" },
+          { color: C.wait, label: useAnalogy ? "Waiting on Freezer" : "Waiting on HBM" },
+          { color: C.red, label: "Stall Bubble (Idle)" },
+        ];
+        let lx = LEFT_X;
+        ctx.font = "11px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        for (const item of legend) {
+          roundRect(ctx, lx, 34, 11, 11, 2);
+          ctx.fillStyle = item.color;
+          ctx.fill();
+          ctx.fillStyle = C.muted;
+          ctx.fillText(item.label, lx + 16, 43.5);
+          lx += ctx.measureText(item.label).width + 34;
+        }
+
+        // Cycle tick markers (every 8 cycles)
+        const trackTop = 66;
+        const rowH = 48;
+        ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = C.faint;
+        ctx.textAlign = "center";
+        for (let c = 0; c < TOTAL_CYCLES; c += 8) {
+          const tx = LEFT_X + c * colW + colW / 2;
+          ctx.fillText(String(c), tx, trackTop - 6);
+        }
+
+        // 4 warp / squad tracks
+        for (let w = 0; w < 4; w++) {
+          const y = trackTop + w * rowH;
+          const enabled = w < state.numWarps;
+
+          ctx.textAlign = "right";
+          ctx.font = "600 11.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = enabled ? WARP_COLORS[w] : C.faint;
+          ctx.fillText(useAnalogy ? `Squad ${w}` : `Warp ${w}`, LEFT_X - 12, y + 23);
+
+          roundRect(ctx, LEFT_X, y, plotW, 34, 4);
+          ctx.fillStyle = enabled ? C.tint : C.disabledBg;
+          ctx.fill();
+          ctx.strokeStyle = C.rule;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+
+          if (!enabled) {
+            ctx.textAlign = "center";
+            ctx.font = "italic 11px Georgia, Cambria, serif";
+            ctx.fillStyle = C.faint;
+            ctx.fillText(
+              useAnalogy ? "Not resident in kitchen (lower occupancy)" : "Not resident on SMSP (lower occupancy)",
+              LEFT_X + plotW / 2,
+              y + 21
+            );
+            continue;
+          }
+
+          for (let c = 0; c <= cur; c++) {
+            const st = state.schedule[c].states[w];
+            const cx = LEFT_X + c * colW + 1;
+            let fill = null;
+            if (st === "LD") fill = C.ochre;
+            else if (st === "FMA") fill = C.green;
+            else if (st === "WAIT") fill = C.wait;
+            else if (st === "READY") fill = C.ready;
+            if (fill) {
+              ctx.fillStyle = fill;
+              ctx.fillRect(cx, y + 4, Math.max(colW - 2, 1), 26);
+            }
+          }
+        }
+
+        // Combined execution pipe row
+        const pipeY = trackTop + 4 * rowH + 18;
+        ctx.textAlign = "right";
+        ctx.font = "700 11.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = C.navy;
+        ctx.fillText(useAnalogy ? "Stove Pipe" : "SMSP Pipe", LEFT_X - 12, pipeY + 21);
+        ctx.font = "10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = C.muted;
+        ctx.fillText("(actual work)", LEFT_X - 12, pipeY + 34);
+
+        roundRect(ctx, LEFT_X, pipeY, plotW, 42, 4);
+        ctx.fillStyle = C.tint;
+        ctx.fill();
+        ctx.strokeStyle = C.navy;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+
+        let busy = 0;
+        let stalls = 0;
+        for (let c = 0; c <= cur; c++) {
+          const slot = state.schedule[c];
+          const cx = LEFT_X + c * colW + 1;
+          const bw = Math.max(colW - 2, 1);
+          if (slot.chosen === -1) {
+            stalls++;
+            ctx.fillStyle = C.red;
+            ctx.fillRect(cx, pipeY + 5, bw, 32);
+          } else {
+            busy++;
+            ctx.fillStyle = slot.chosenOp === "LD" ? C.ochre : WARP_COLORS[slot.chosen];
+            ctx.fillRect(cx, pipeY + 5, bw, 32);
+            if (colW > 12) {
+              ctx.textAlign = "center";
+              ctx.font = "700 8.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+              ctx.fillStyle = "#ffffff";
+              const tag = useAnalogy ? `S${slot.chosen}` : `W${slot.chosen}`;
+              ctx.fillText(tag, cx + bw / 2, pipeY + 24);
+            }
+          }
+        }
+
+        // Playhead cursor
+        const px = LEFT_X + cur * colW + colW / 2;
+        ctx.strokeStyle = C.ink;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(px, trackTop - 2);
+        ctx.lineTo(px, pipeY + 46);
+        ctx.stroke();
+
+        // Update live metrics
+        const total = busy + stalls;
+        const busyPct = total > 0 ? Math.round((busy / total) * 100) : 0;
+        const curSlot = state.schedule[cur];
+        document.getElementById("lat-cycle").textContent = `${cur + 1} / ${TOTAL_CYCLES}`;
+        document.getElementById("lat-busy").textContent = `${busyPct}%`;
+        document.getElementById("lat-stall").textContent = `${100 - busyPct}%`;
+
+        const activeEl = document.getElementById("lat-active");
+        if (curSlot.chosen === -1) {
+          activeEl.textContent = "STALLED";
+          activeEl.className = "metric-val bad";
+        } else {
+          const who = useAnalogy ? `Squad ${curSlot.chosen}` : `Warp ${curSlot.chosen}`;
+          const op = useAnalogy
+            ? curSlot.chosenOp === "LD" ? "Freezer" : "Cook"
+            : curSlot.chosenOp;
+          activeEl.textContent = `${who} (${op})`;
+          activeEl.className = "metric-val navy";
+        }
+      }
+
+      // Click / scrub on timeline
+      canvas.addEventListener("click", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const x = ((e.clientX - rect.left) / rect.width) * LOGICAL_W;
+        const plotW = LOGICAL_W - LEFT_X - RIGHT_PAD;
+        if (x >= LEFT_X && x <= LEFT_X + plotW) {
+          const c = Math.floor(((x - LEFT_X) / plotW) * TOTAL_CYCLES);
+          state.cycle = Math.max(0, Math.min(TOTAL_CYCLES - 1, c));
+          state.accumMs = 0;
+          draw();
+        }
+      });
+
+      document.querySelectorAll("#warps-selector .pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#warps-selector .pill").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          reset(parseInt(btn.dataset.warps, 10));
+        });
+      });
+
+      document.getElementById("btn-play").addEventListener("click", () => {
+        state.playing = !state.playing;
+        document.getElementById("btn-play").textContent = state.playing ? "Pause" : "Play";
+      });
+
+      document.getElementById("btn-step").addEventListener("click", () => {
+        state.playing = false;
+        document.getElementById("btn-play").textContent = "Play";
+        state.cycle = (state.cycle + 1) % TOTAL_CYCLES;
+        draw();
+      });
+
+      document.getElementById("btn-reset").addEventListener("click", () => {
+        state.cycle = 0;
+        state.accumMs = 0;
+        draw();
+      });
+
+      document.getElementById("toggle-analogy").addEventListener("change", (e) => {
+        useAnalogy = e.target.checked;
+        updateCopy();
+        draw();
+      });
+
+      // Notify parent page of exact height so iframe has zero scrollbars
+      function notifyHeight() {
+        if (window.parent && window.parent !== window) {
+          const h = document.getElementById("widget-root").offsetHeight + 2;
+          window.parent.postMessage({ type: "embed-height", src: "embeds/latency-hiding.html", height: h }, "*");
+        }
+      }
+
+      window.addEventListener("resize", () => {
+        setupRetinaCanvas();
+        draw();
+        notifyHeight();
+      });
+
+      let lastTime = performance.now();
+      function tick(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        if (state.playing) {
+          state.accumMs += dt * 1000;
+          if (state.accumMs > 185) {
+            state.accumMs = 0;
+            state.cycle = (state.cycle + 1) % TOTAL_CYCLES;
+            draw();
+          }
+        }
+        requestAnimationFrame(tick);
+      }
+
+      setupRetinaCanvas();
+      reset(4);
+      requestAnimationFrame(tick);
+      setTimeout(notifyHeight, 60);
+    })();
+  </script>
+</body>
+</html>
