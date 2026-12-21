@@ -486,7 +486,7 @@ a:hover {
 .article-wide,
 .article-body iframe {
   display: block;
-  width: min(860px, calc(100vw - 48px));
+  width: min(920px, calc(100vw - 48px));
   max-width: none;
   border: none;
   border-radius: var(--radius);

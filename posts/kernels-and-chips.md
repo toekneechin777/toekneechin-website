@@ -32,7 +32,7 @@ If your kernel's AI is **below** that ridge point, your math units sit idle wait
 
 In deep learning, matrix multiplication is the main event because of a **surface-area-to-volume law**—its compute grows faster than its data:
 
-- **Total FLOPs:** Each of the $N^2$ output elements in $C$ is a dot product of length $N$. Each step does 1 multiply + 1 add (**2 FLOPs**), so:
+- **Total FLOPs:** Each of the $N^2$ output elements in $C$ is a dot product of length $N$. Each step does 1 multiply + 1 add (**1 FMA, or Fused Multiply-Add**, which counts as 2 FLOPs), so:
   $$
   \text{FLOPs} = 2N^3
   $$
@@ -88,8 +88,6 @@ In real silicon (using H100 ballpark numbers), that kitchen maps onto a **4-tier
 
 *Figure 2: The 4-tier GPU memory hierarchy (H100 ballpark specs) mapped onto the Overcooked kitchen analogy — from ~1-cycle private registers up to ~400–600-cycle HBM.*
 
-
-
 ### Software hierarchy vs. physical silicon
 
 To program this kitchen, CUDA gives you a nested software hierarchy—and the single most important thing to understand is **which software unit maps to which piece of hardware**:
@@ -126,6 +124,53 @@ Now that we know how the kitchen is laid out and why overloading your cutting bo
 ## 3. How you actually program a kernel: the 3-level tiling ladder
 
 [Draft the v1 -> v2 -> v3 walkthrough here...]
+
+Every version of a GEMM kernel computes the exact same number of FMAs ($MNK$, or $2MNK$ FLOPs). The only thing that changes as you optimize it is **how many times you drag the same numbers across the memory pyramid**.
+
+Remember the tiling formula from Section 1: arithmetic intensity scales with your tile size ($AI \propto B$). To climb out of the memory-bound region of the roofline, you apply that exact same trick twice: first to protect HBM, and then to protect SMEM.
+
+:::embed embeds/tiling-ladder.html 1020
+
+*Figure 4: Interactive 3-level tiling walkthrough (`32×32` output block, `K = 32`). Switch between `v1` (Naive), `v2` (SMEM tiling), and `v3` (2D Register tiling), click any block in `C`, and press Play or Step to watch memory traffic drop while total FMAs stay identical (`32,768`).*
+
+You can use the interactive walkthrough above to step through all three versions and watch the memory counters drop. Here is the core bottleneck that forces each jump:
+
+### v1: Naive (HBM-bound)
+
+Each thread computes a single output element $C[i, j]$ by looping across $K$, reading one float from $A$ and one float from $B$ straight from HBM on every step. Because adjacent threads need the exact same rows of $A$ and columns of $B$, the GPU ends up fetching the same data from the freezer hundreds of times. You are pinned hard to the left side of the roofline.
+
+### v2: Shared memory tiling (SMEM-bound)
+
+Instead of every thread walking to HBM alone, the whole CTA cooperates. All threads load one $B_M \times B_K$ tile of $A$ and one $B_K \times B_N$ tile of $B$ into SMEM, and then run their inner loop entirely out of SMEM.
+
+Because warps inside a CTA execute independently, you have to place **two** `__syncthreads()` **calls** inside every $K$-tile loop. Calling `__syncthreads()` acts as a block-wide barrier: every warp in the CTA must pause at that line until all warps arrive, guaranteeing that all SMEM writes before it are finished and visible.
+
+1. **First** `__syncthreads()` **(after loading into SMEM, before math):** pauses fast warps so they don't start reading uninitialized garbage before slower warps finish copying their slices of `As` and `Bs`.
+2. **Second** `__syncthreads()` **(after math, before the next load):** pauses fast warps so they don't overwrite `As` and `Bs` with tile $k+1$ while slower warps are still computing on tile $k$.
+
+Global memory traffic drops by a factor of the tile size. But once HBM stops being the bottleneck, a new one appears immediately: **SMEM bandwidth**. In v2, every single FMA still requires 2 reads from SMEM. Your chefs stopped walking to the freezer, only to get stuck in a traffic jam at the shared prep counter.
+
+### v3: 2D register tiling (Compute-bound)
+
+To relieve the prep counter, each thread stops computing just 1 output and instead owns a small $T_M \times T_N$ patch of $C$ (like $8 \times 8 = 64$ outputs) kept live in its own registers.
+
+On each tick of the inner $k$ loop, the thread pulls just $T_M$ floats from `As` and $T_N$ floats from `Bs` into registers, then computes their **outer product**: $T_M \times T_N$ FMAs from only $T_M + T_N$ SMEM reads. Click any thread cell below to trace how a single thread pulls its slices from SMEM into registers.
+
+:::embed embeds/inside-sm.html 860
+
+*Figure 5: Zoom inside one SM (4 SMSPs). Click any thread tile `T(r, c)` or step `inner k = 0..3` to trace how `a_frag` and `b_frag` stream from shared SMEM into one SMSP's private 64 KB Register File for the `2×2` outer product.*
+
+### The last-mile hardware plumbing
+
+Register tiling gets you most of the way to peak FP32 performance, but a few low-level hardware details can still quietly tank your throughput if you ignore them:
+
+- **Global memory coalescing (**`float4`**):** HBM serves data in wide 128-byte cache lines. When all 32 threads in a warp read consecutive floats, the hardware merges them into a single clean transaction. Strided reads waste most of your bandwidth. Packing loads into 128-bit `float4` instructions cuts instruction overhead even further.
+- **SMEM bank conflicts and XOR swizzling:** The shared prep counter isn't one wide-open table. It is a **32-cubby ingredient shelf (32 banks)**, each 4 bytes wide, where only one thread can reach into a cubby per cycle. If all 32 threads hit different banks, they finish in 1 cycle; if they hit the same bank for different addresses (a 32-way bank conflict), their accesses serialize one by one. Adding padding or applying **XOR swizzling** (`smem[row][row ^ col]`) scrambles the bank assignments so all 32 threads read in parallel with zero wasted memory. *(Hardware quirk: if all 32 threads read the exact same 4-byte address, the hardware broadcasts it in 1 cycle with no conflict.)*
+- **Double buffering (software pipelining):** Even with tiling, threads still stall while waiting for the next $K$-tile to arrive from HBM. Allocating two SMEM buffers lets you compute on tile $k$ while asynchronously prefetching tile $k+1$ into the second buffer.
+- **L2 cache swizzling (CTA scheduling):** Launching CTAs in naive row-major order makes parallel SMs stream huge, non-overlapping chunks of $B$ and thrash the 50 MB L2 cache. Reordering CTA indices into 2D strips ("threadblock swizzling") lets neighboring SMs reuse the same tiles of $A$ and $B$ out of L2 before going to HBM.
+- **Wave quantization (the tail effect):** If an H100 has 132 SMs and your tiled matrix produces 133 CTAs, the first 132 run together in Wave 1 and the last 1 runs alone in Wave 2 while 131 SMs sit idle. Choosing tile sizes that divide cleanly into the SM count (or using techniques like Split-K and persistent kernels) avoids paying for a nearly empty final wave.
+
+Writing all of this by hand on FP32 CUDA Cores already takes real effort. Now imagine what happened when NVIDIA added **Tensor Cores** that execute matrix math an order of magnitude faster: manual thread-driven loads and block-wide `__syncthreads()` stalls simply couldn't feed the stove fast enough anymore. That is why modern chips started turning this entire ladder into dedicated silicon.
 
 ---
 

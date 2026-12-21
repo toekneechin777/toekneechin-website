@@ -1,0 +1,2107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3-Level Tiling Ladder — CUDA GEMM Data Movement</title>
+  <style>
+    :root {
+      --paper: #faf8f4;
+      --white: #ffffff;
+      --tint: #f4f1ea;
+      --border: #d8d2c7;
+      --border-strong: #bdb5a7;
+      --ink: #1b2028;
+      --muted: #596370;
+      --faint: #8c94a0;
+      --navy: #1d4e89;
+      --plum: #6b5b95;
+      --teal: #1f7a8c;
+      --ochre: #b7791f;
+      --green: #2a7b4f;
+      --red: #b9382c;
+      --serif: Georgia, Cambria, "Times New Roman", Times, serif;
+      --sans: "Helvetica Neue", Helvetica, Arial, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      background: transparent;
+      color: var(--ink);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .widget {
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 20px 22px 18px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .title {
+      font-family: var(--serif);
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.25;
+    }
+
+    .subtitle {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    /* Overcooked analogy toggle */
+    .analogy-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--ink);
+      background: var(--white);
+      border: 1px solid var(--border);
+      padding: 5px 10px 5px 7px;
+      border-radius: 999px;
+      transition: border-color 0.15s;
+    }
+
+    .analogy-toggle:hover {
+      border-color: var(--navy);
+    }
+
+    .analogy-toggle input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .toggle-track {
+      position: relative;
+      width: 30px;
+      height: 17px;
+      border-radius: 999px;
+      background: #cfc8bc;
+      transition: background 0.18s;
+      flex-shrink: 0;
+    }
+
+    .toggle-thumb {
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--white);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+      transition: transform 0.18s;
+    }
+
+    .analogy-toggle input:checked + .toggle-track {
+      background: var(--navy);
+    }
+
+    .analogy-toggle input:checked + .toggle-track .toggle-thumb {
+      transform: translateX(13px);
+    }
+
+    /* Toolbar */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .segmented {
+      display: inline-flex;
+      background: var(--tint);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px;
+      gap: 2px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--sans);
+      font-size: 0.77rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .pill:hover {
+      color: var(--ink);
+    }
+
+    .pill.active {
+      background: var(--white);
+      color: var(--navy);
+      border-color: var(--border);
+      box-shadow: 0 1px 2px rgba(27, 32, 40, 0.06);
+    }
+
+    .playback {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      appearance: none;
+      font-family: var(--sans);
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 5px;
+      border: 1px solid var(--border-strong);
+      background: var(--white);
+      color: var(--ink);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .btn:hover {
+      background: var(--tint);
+      border-color: var(--ink);
+    }
+
+    .btn.primary {
+      background: var(--navy);
+      border-color: var(--navy);
+      color: var(--white);
+    }
+
+    .btn.primary:hover {
+      background: #163d6c;
+      border-color: #163d6c;
+    }
+
+    .speed {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-left: 2px;
+    }
+
+    .speed input {
+      width: 62px;
+      accent-color: var(--navy);
+      cursor: pointer;
+    }
+
+    /* Canvas card */
+    .canvas-wrap {
+      background: var(--white);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .card-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 8px 13px;
+      background: var(--tint);
+      border-bottom: 1px solid var(--border);
+      font-size: 0.8rem;
+    }
+
+    .step-tag {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 0.69rem;
+      font-weight: 700;
+      color: var(--navy);
+      background: rgba(29, 78, 137, 0.1);
+      border: 1px solid rgba(29, 78, 137, 0.22);
+      border-radius: 4px;
+      padding: 2px 7px;
+      margin-right: 7px;
+      vertical-align: 1px;
+    }
+
+    .hint {
+      font-size: 0.74rem;
+      color: var(--muted);
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      cursor: pointer;
+    }
+
+    /* Narration inside card bottom */
+    .caption {
+      padding: 10px 14px 11px;
+      background: var(--tint);
+      border-top: 1px solid var(--border);
+      font-size: 0.81rem;
+      line-height: 1.48;
+    }
+
+    .caption-main {
+      color: var(--ink);
+      font-weight: 500;
+    }
+
+    .caption-sub {
+      color: var(--muted);
+      margin-top: 3px;
+      font-size: 0.78rem;
+    }
+
+    /* Live traffic metrics strip */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 11px;
+    }
+
+    .metric {
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 7px 9px;
+    }
+
+    .metric-label {
+      font-size: 0.65rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+
+    .metric-val {
+      font-family: var(--mono);
+      font-size: 0.94rem;
+      font-weight: 700;
+      color: var(--ink);
+      margin-top: 2px;
+    }
+
+    .metric-sub {
+      font-size: 0.67rem;
+      color: var(--muted);
+      margin-top: 1px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .metric-val.hbm  { color: var(--red); }
+    .metric-val.smem { color: var(--ochre); }
+    .metric-val.reg  { color: var(--green); }
+    .metric-val.navy { color: var(--navy); }
+
+    /* Collapsible synced CUDA walkthrough */
+    details.code-drawer {
+      margin-top: 11px;
+      background: var(--white);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    details.code-drawer summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 9px 13px;
+      background: var(--tint);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--ink);
+      user-select: none;
+    }
+
+    details.code-drawer summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .summary-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .caret {
+      display: inline-block;
+      font-size: 0.7rem;
+      color: var(--navy);
+      transition: transform 0.16s;
+    }
+
+    details.code-drawer[open] .caret {
+      transform: rotate(90deg);
+    }
+
+    .annotated-code {
+      border-top: 1px solid var(--border);
+      font-size: 0.76rem;
+    }
+
+    .code-row {
+      display: grid;
+      grid-template-columns: 26px minmax(230px, 1.05fr) 1.35fr;
+      gap: 10px;
+      align-items: baseline;
+      padding: 5px 12px;
+      border-bottom: 1px solid #f0ece4;
+      background: var(--white);
+      transition: background 0.12s;
+    }
+
+    .code-row:last-child {
+      border-bottom: none;
+    }
+
+    .code-row.active {
+      background: rgba(29, 78, 137, 0.08);
+      box-shadow: inset 3px 0 0 var(--navy);
+    }
+
+    .code-ln {
+      font-family: var(--mono);
+      font-size: 0.69rem;
+      color: var(--faint);
+      text-align: right;
+      user-select: none;
+    }
+
+    .code-src {
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: var(--ink);
+      white-space: pre;
+      overflow-x: auto;
+    }
+
+    .code-note {
+      color: var(--muted);
+      line-height: 1.4;
+      font-size: 0.75rem;
+    }
+
+    .mem-pill {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 0.63rem;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 3px;
+      margin-right: 6px;
+      vertical-align: 1px;
+    }
+
+    .mem-pill.hbm  { background: rgba(185, 56, 44, 0.12); color: var(--red); }
+    .mem-pill.smem { background: rgba(183, 121, 31, 0.14); color: var(--ochre); }
+    .mem-pill.reg  { background: rgba(42, 123, 79, 0.13); color: var(--green); }
+    .mem-pill.sync { background: rgba(107, 91, 149, 0.14); color: var(--plum); }
+    .mem-pill.idx  { background: rgba(29, 78, 137, 0.10); color: var(--navy); }
+
+    .footnote {
+      margin-top: 8px;
+      font-size: 0.74rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    @media (max-width: 720px) {
+      .widget {
+        padding: 14px 14px 12px;
+      }
+      .metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .code-row {
+        grid-template-columns: 22px 1fr;
+      }
+      .code-note {
+        grid-column: 2;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="widget" id="widget-root">
+    <div class="header">
+      <div>
+        <div class="title" id="w-title">3-Level Tiling Ladder: HBM → SMEM → Registers</div>
+        <div class="subtitle" id="w-subtitle">
+          FP32 SGEMM on CUDA Cores · one 32×32 output block (K = 32, 4 tiles of BK = 8 · 32,768 FMAs in all 3 versions)
+        </div>
+      </div>
+      <label class="analogy-toggle" title="Switch labels between pure GPU terms and Overcooked kitchen metaphors">
+        <input type="checkbox" id="toggle-analogy" checked />
+        <span class="toggle-track"><span class="toggle-thumb"></span></span>
+        <span>Overcooked analogy</span>
+      </label>
+    </div>
+
+    <div class="toolbar">
+      <div class="segmented" id="mode-selector">
+        <button class="pill active" data-mode="naive">v1 · Naive (no SMEM)</button>
+        <button class="pill" data-mode="smem">v2 · SMEM tiling</button>
+        <button class="pill" data-mode="register">v3 · Register tiling (2D)</button>
+      </div>
+      <div class="playback">
+        <button id="btn-play" class="btn primary">Play</button>
+        <button id="btn-step" class="btn">Step →</button>
+        <button id="btn-reset" class="btn">Reset</button>
+        <label class="speed">
+          Speed <input id="speed-slider" type="range" min="0.5" max="2.5" step="0.1" value="1.1" />
+        </label>
+      </div>
+    </div>
+
+    <div class="canvas-wrap">
+      <div class="card-bar">
+        <div>
+          <span class="step-tag" id="phase-badge">ASSIGN</span>
+          <strong id="phase-title">Ready</strong>
+        </div>
+        <span class="hint">Click any block in <strong>C</strong> to pick a subproblem</span>
+      </div>
+
+      <canvas id="flow-canvas"></canvas>
+
+      <div class="caption">
+        <div class="caption-main" id="narration-what"></div>
+        <div class="caption-sub" id="narration-why"></div>
+      </div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric">
+        <div class="metric-label">K-Tile Progress</div>
+        <div class="metric-val navy" id="m-kstep">0 / 4</div>
+        <div class="metric-sub" id="m-block">Block (1,2) → SM 2</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Global Loads (A+B)</div>
+        <div class="metric-val hbm" id="m-hbm">0</div>
+        <div class="metric-sub" id="m-hbm-note">Issued to HBM/L2</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">SMEM Reads (As+Bs)</div>
+        <div class="metric-val smem" id="m-smem">0</div>
+        <div class="metric-sub" id="m-smem-note">On-SM SRAM reads</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Math Done (FMAs)</div>
+        <div class="metric-val reg" id="m-fma">0</div>
+        <div class="metric-sub">Same 32,768 total</div>
+      </div>
+      <div class="metric">
+        <div class="metric-label">Reuse (HBM / SMEM)</div>
+        <div class="metric-val navy" id="m-reuse">—</div>
+        <div class="metric-sub">FMAs per read</div>
+      </div>
+    </div>
+
+    <p class="footnote" id="m-footnote"></p>
+
+    <details class="code-drawer" id="code-drawer">
+      <summary>
+        <span class="summary-left">
+          <span class="caret">▶</span>
+          <span>CUDA C++ walkthrough (highlighted lines stay synced to the current step)</span>
+        </span>
+        <span class="step-tag" id="code-mode-tag" style="margin-right:0;">v1 · Naive</span>
+      </summary>
+      <div class="annotated-code" id="code-box"></div>
+    </details>
+  </div>
+
+  <script>
+    (() => {
+      // Shared textbook ink & paper palette (matches Figure 1 roofline, Figure 2 pyramid, Figure 3 latency hiding)
+      const P = {
+        paper: "#ffffff",
+        tint: "#f7f5f0",
+        tintDark: "#eeeae2",
+        ink: "#1b2028",
+        muted: "#596370",
+        faint: "#8c94a0",
+        rule: "#ddd7cc",
+        ruleStrong: "#c5bdb0",
+        hbm: "#b9382c",
+        smem: "#b7791f",
+        teal: "#1f7a8c",
+        reg: "#2a7b4f",
+        sm: "#1d4e89",
+        warp: "#6b5b95",
+        warpFill: "rgba(107, 91, 149, 0.13)",
+      };
+
+      const WARP_STROKE = ["#1d4e89", "#6b5b95", "#1f7a8c", "#b7791f"];
+      const WARP_FILL = [
+        "rgba(29, 78, 137, 0.12)",
+        "rgba(107, 91, 149, 0.12)",
+        "rgba(31, 122, 140, 0.12)",
+        "rgba(183, 121, 31, 0.12)",
+      ];
+
+      const LOGICAL_W = 960;
+      const LOGICAL_H = 742;
+      const GRID_M = 4;
+      const GRID_N = 4;
+      const K_TILES = 4; // K = 32, BK = 8
+
+      let useAnalogy = true;
+
+      const canvas = document.getElementById("flow-canvas");
+      const fctx = canvas.getContext("2d");
+
+      function setupRetinaCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        canvas.width = Math.round(LOGICAL_W * dpr);
+        canvas.height = Math.round(LOGICAL_H * dpr);
+        fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function roundRect(ctx, x, y, w, h, r = 6) {
+        ctx.beginPath();
+        ctx.moveTo(x + r, y);
+        ctx.arcTo(x + w, y, x + w, y + h, r);
+        ctx.arcTo(x + w, y + h, x, y + h, r);
+        ctx.arcTo(x, y + h, x, y, r);
+        ctx.arcTo(x, y, x + w, y, r);
+        ctx.closePath();
+      }
+
+      function drawArrow(ctx, x1, y1, x2, y2, color, width = 1.8, dashed = false) {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = width;
+        if (dashed) ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const a = Math.atan2(y2 - y1, x2 - x1);
+        const h = 7;
+        ctx.beginPath();
+        ctx.moveTo(x2, y2);
+        ctx.lineTo(x2 - h * Math.cos(a - Math.PI / 6), y2 - h * Math.sin(a - Math.PI / 6));
+        ctx.lineTo(x2 - h * Math.cos(a + Math.PI / 6), y2 - h * Math.sin(a + Math.PI / 6));
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawDotPacket(ctx, x1, y1, x2, y2, t, color, tag) {
+        const px = x1 + (x2 - x1) * t;
+        const py = y1 + (y2 - y1) * t;
+        ctx.save();
+        ctx.fillStyle = color;
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, py, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        if (tag) {
+          ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          const tw = ctx.measureText(tag).width + 10;
+          roundRect(ctx, px - tw / 2, py - 23, tw, 15, 3);
+          ctx.fillStyle = "#ffffff";
+          ctx.fill();
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.textAlign = "center";
+          ctx.fillText(tag, px, py - 12);
+        }
+        ctx.restore();
+      }
+
+      const CODES = {
+        naive: [
+          {
+            src: `int row = blockIdx.y * 32 + threadIdx.y;`,
+            tag: "INDEX", tagCls: "idx",
+            note: "Compute which row of C this thread owns (block offset + thread row 0..31).",
+            kitchen: "Which dish row in the 32×32 tray this chef is assigned to cook.",
+          },
+          {
+            src: `int col = blockIdx.x * 32 + threadIdx.x;`,
+            tag: "INDEX", tagCls: "idx",
+            note: "Compute which column of C this thread owns (1,024 threads total = 1 per cell).",
+            kitchen: "Which dish column this chef owns (1,024 chefs = 1 dish per chef).",
+          },
+          {
+            src: `float tmp = 0.0f;`,
+            tag: "REG", tagCls: "reg",
+            note: "One private FP32 scalar living in this thread's Register File (~1 cycle).",
+            kitchen: "One single bowl sitting on this chef's personal cutting board (Registers).",
+          },
+          {
+            src: `for (int k = 0; k < K; ++k) {`,
+            tag: "LOOP", tagCls: "idx",
+            note: "Walk across the entire inner dimension K one step at a time.",
+            kitchen: "Step through all 32 ingredients of the recipe one by one.",
+          },
+          {
+            src: `  float a = A[row * K + k];`,
+            tag: "HBM", tagCls: "hbm",
+            note: "Global memory read of 1 float from A. All 32 threads in this row ask for this same value!",
+            kitchen: "Chef walks to the Walk-in Freezer (HBM) for 1 ingredient from A — even though 31 neighbors need it too.",
+          },
+          {
+            src: `  float b = B[k * N + col];`,
+            tag: "HBM", tagCls: "hbm",
+            note: "Global memory read of 1 float from B. All 32 threads in this column ask for this same value!",
+            kitchen: "Another trip to the Walk-in Freezer (HBM) for 1 ingredient from B.",
+          },
+          {
+            src: `  tmp += a * b;`,
+            tag: "REG", tagCls: "reg",
+            note: "1 FP32 FMA on the CUDA Core — then a and b are thrown away (2 global loads → 1 FMA!).",
+            kitchen: "1 quick chop on the stove — then throw away the leftovers! 2 freezer trips per 1 chop.",
+          },
+          {
+            src: `}`,
+            tag: "LOOP", tagCls: "idx",
+            note: "Repeat for all K steps (32 steps = 64 global load requests per thread).",
+            kitchen: "Repeat 32 times (64 freezer trips per chef).",
+          },
+          {
+            src: `C[row * N + col] = tmp;`,
+            tag: "HBM", tagCls: "hbm",
+            note: "Write the 1 finished output float from Registers back out to C in HBM.",
+            kitchen: "Carry the 1 finished dish out to the dining room (Matrix C in HBM).",
+          },
+        ],
+        smem: [
+          {
+            src: `__shared__ float As[32][8], Bs[8][32];`,
+            tag: "SMEM", tagCls: "smem",
+            note: "Reserve 2 KB of on-SM Shared Memory visible to all 1,024 threads in this block.",
+            kitchen: "Clear space on the Shared Prep Counter (SMEM) so all 4 stations share 1 tile of A and B.",
+          },
+          {
+            src: `float tmp = 0.0f;`,
+            tag: "REG", tagCls: "reg",
+            note: "Still only 1 output float per thread in Registers (1,024 threads in the block).",
+            kitchen: "Still 1,024 chefs, each with just 1 bowl on their personal cutting board.",
+          },
+          {
+            src: `for (int k = 0; k < K; k += 8) {`,
+            tag: "LOOP", tagCls: "idx",
+            note: "Outer loop advances in chunks of BK = 8 (4 K-tiles instead of 32 separate trips).",
+            kitchen: "Instead of 32 freezer trips, make 4 big bulk trips (8 ingredients wide each).",
+          },
+          {
+            src: `  cooperative_load_tile(A, B, As, Bs);`,
+            tag: "HBM", tagCls: "hbm",
+            note: "All threads pitch in to load 256 floats of A + 256 of B = 512 floats from HBM → SMEM (32× less HBM!).",
+            kitchen: "Teamwork! The kitchen makes 1 coordinated freezer run (512 floats) onto the Shared Prep Counter.",
+          },
+          {
+            src: `  __syncthreads();`,
+            tag: "SYNC", tagCls: "sync",
+            note: "Block-wide barrier across all 4 SMSPs: nobody reads As/Bs until every thread finishes writing.",
+            kitchen: "Ring the Prep Bell! Nobody starts cooking until every crate is unloaded onto the counter.",
+          },
+          {
+            src: `  for (int i = 0; i < 8; ++i) {`,
+            tag: "LOOP", tagCls: "idx",
+            note: "Inner loop crunches through the 8-wide slice now sitting in fast on-SM SMEM.",
+            kitchen: "Now cook all 8 steps straight off the Shared Prep Counter — zero freezer trips!",
+          },
+          {
+            src: `    float a = As[ty][i];  float b = Bs[i][tx];`,
+            tag: "SMEM", tagCls: "smem",
+            note: "THE NEW BOTTLENECK: each thread still issues 2 SMEM reads (~20–30 cyc) on every single i!",
+            kitchen: "THE NEW BOTTLENECK: each chef still walks to the Shared Prep Counter twice for every single chop!",
+          },
+          {
+            src: `    tmp += a * b;`,
+            tag: "REG", tagCls: "reg",
+            note: "1 FP32 FMA — then a and b are discarded. Ratio is still 2 SMEM reads → 1 FMA (0.50×).",
+            kitchen: "Only 1 chop from those 2 counter trips! That's why v2 still leaves performance on the table.",
+          },
+          {
+            src: `  }`,
+            tag: "LOOP", tagCls: "idx",
+            note: "End of inner k-loop for this tile.",
+            kitchen: "Finished cooking this K-tile.",
+          },
+          {
+            src: `  __syncthreads();`,
+            tag: "SYNC", tagCls: "sync",
+            note: "Second barrier: ensure all warps finish reading As/Bs before the next iteration overwrites them.",
+            kitchen: "Ring the bell again so nobody wipes the prep counter while a slower station is still grabbing from it.",
+          },
+          {
+            src: `}`,
+            tag: "LOOP", tagCls: "idx",
+            note: "Next K-tile (repeats 4 times total).",
+            kitchen: "Move to the next K-tile.",
+          },
+          {
+            src: `C_tile[ty][tx] = tmp;`,
+            tag: "HBM", tagCls: "hbm",
+            note: "Write all 1,024 finished outputs from Registers to Matrix C in HBM.",
+            kitchen: "Serve the finished 32×32 tray out to Matrix C in HBM.",
+          },
+        ],
+        register: [
+          {
+            src: `__shared__ float As[8][32], Bs[8][32];`,
+            tag: "SMEM", tagCls: "smem",
+            note: "Same 2 KB SMEM budget, but As is stored TRANSPOSED [BK][BM] so threads load contiguous slices.",
+            kitchen: "Same Shared Prep Counter, except crate As is stacked sideways (transposed) for single-scoop reads.",
+          },
+          {
+            src: `float accum[2][2] = {0};`,
+            tag: "REG", tagCls: "reg",
+            note: "KEY CHANGE vs v2: 256 threads (not 1,024!), each holding a 2×2 = 4-float patch in private Registers.",
+            kitchen: "KEY CHANGE vs v2: 256 chefs (not 1,024!), each keeping a 2×2 tray of 4 dishes on their cutting board!",
+          },
+          {
+            src: `for (int k = 0; k < K; k += 8) {`,
+            tag: "LOOP", tagCls: "idx",
+            note: "Same 4 outer K-tiles (BK = 8) as v2.",
+            kitchen: "Same 4 bulk freezer trips as v2.",
+          },
+          {
+            src: `  cooperative_load_transposed(A, B, As, Bs);`,
+            tag: "HBM", tagCls: "hbm",
+            note: "Same 512 floats loaded HBM → SMEM (256 threads × 2 floats each), writing As transposed.",
+            kitchen: "Same 512 floats from the freezer onto the Shared Prep Counter, stacking As sideways (transposed).",
+          },
+          {
+            src: `  __syncthreads();`,
+            tag: "SYNC", tagCls: "sync",
+            note: "Wait until As and Bs are fully loaded in SMEM across all 4 SMSPs.",
+            kitchen: "Ring the Prep Bell — wait until the counter is stocked.",
+          },
+          {
+            src: `  for (int i = 0; i < 8; ++i) {`,
+            tag: "LOOP", tagCls: "idx",
+            note: "Walk across the 8 slices sitting in SMEM.",
+            kitchen: "For each of the 8 steps in this K-tile...",
+          },
+          {
+            src: `    float a_frag[2] = {As[i][r0], As[i][r1]};`,
+            tag: "SMEM", tagCls: "smem",
+            note: "Read TM=2 floats from As into private Registers ONCE (contiguous because As is transposed!).",
+            kitchen: "Chef grabs 2 floats of A off the prep counter onto their cutting board ONCE.",
+          },
+          {
+            src: `    float b_frag[2] = {Bs[i][c0], Bs[i][c1]};`,
+            tag: "SMEM", tagCls: "smem",
+            note: "Read TN=2 floats from Bs into private Registers ONCE. Total = 4 SMEM reads for this i.",
+            kitchen: "Chef grabs 2 floats of B onto their cutting board ONCE (4 counter reads total).",
+          },
+          {
+            src: `    for (int m = 0; m < 2; ++m)`,
+            tag: "REG", tagCls: "reg",
+            note: "Outer-product rows (m = 0, 1) — runs 100% inside ~1-cycle Registers!",
+            kitchen: "Zero walking! Stay at your cutting board and pair every A with every B...",
+          },
+          {
+            src: `      for (int n = 0; n < 2; ++n)`,
+            tag: "REG", tagCls: "reg",
+            note: "Outer-product cols (n = 0, 1) — reuses each a_frag[m] twice and each b_frag[n] twice!",
+            kitchen: "Every a0, a1 is reused 2× and every b0, b1 is reused 2× (at 8×8 scale: reused 8×!).",
+          },
+          {
+            src: `        accum[m][n] += a_frag[m] * b_frag[n];`,
+            tag: "REG", tagCls: "reg",
+            note: "4 FP32 FMAs from 4 SMEM reads (1.0× vs v2's 0.5× → 2× fewer SMEM reads; 8× fewer at TM=TN=8!).",
+            kitchen: "4 chops on the stove with ZERO extra prep-counter trips! (At 8×8: 16 reads → 64 chops!)",
+          },
+          {
+            src: `  }`,
+            tag: "LOOP", tagCls: "idx",
+            note: "Next inner k-step.",
+            kitchen: "Next slice on the prep counter.",
+          },
+          {
+            src: `  __syncthreads();`,
+            tag: "SYNC", tagCls: "sync",
+            note: "Ensure all warps finish reading before overwriting As & Bs on the next K-tile.",
+            kitchen: "Ring the bell before bringing in the next K-tile.",
+          },
+          {
+            src: `}`,
+            tag: "LOOP", tagCls: "idx",
+            note: "Repeat across all 4 K-tiles.",
+            kitchen: "Repeat for all 4 K-tiles.",
+          },
+          {
+            src: `store_2x2_to_HBM(C, accum);`,
+            tag: "HBM", tagCls: "hbm",
+            note: "Each of the 256 threads writes its 4 finished floats = 1,024 outputs written to C in HBM.",
+            kitchen: "Each of the 256 chefs serves their 2×2 tray (1,024 total dishes) out to Matrix C.",
+          },
+        ],
+      };
+
+      function buildSteps(mode) {
+        const steps = [];
+        if (mode === "naive") {
+          steps.push({
+            phase: "ASSIGN",
+            title: "Assign one 32×32 output block to 1 SM",
+            what: () =>
+              useAnalogy
+                ? "The restaurant hands one 32×32 tray of orders (a Thread Block) to one kitchen room (1 SM). In this naive version, there are 1,024 chefs — one per dish — and nobody uses the shared prep counter."
+                : "The GPU assigns one 32×32 tile of C (1,024 threads = 32 warps) to one SM. Each thread computes a single scalar output C[row][col] without using Shared Memory.",
+            why: () =>
+              useAnalogy
+                ? "Watch what goes wrong next: without sharing ingredients, chefs in the same row all walk to the walk-in freezer for the exact same carrots."
+                : "Every thread loops over K independently, issuing redundant global memory reads for elements its neighbors also need.",
+            kTile: -1,
+            action: "assign",
+            codeLines: [0, 1, 2],
+            hbmDelta: 0,
+            smemDelta: 0,
+            fmaDelta: 0,
+          });
+          for (let k = 0; k < K_TILES; k++) {
+            steps.push({
+              phase: `K-SLICE ${k + 1}/4`,
+              title: "Every thread fetches A & B straight from global memory (no SMEM)",
+              what: () =>
+                useAnalogy
+                  ? `For K-slice ${k + 1} (8 steps), all 1,024 chefs walk to the walk-in freezer themselves: 16,384 global ingredient trips just to do 8,192 chops (FMAs).`
+                  : `Across these 8 K-steps, 1,024 threads issue 1,024 × (8 + 8) = 16,384 global load requests to compute 8,192 FMAs.`,
+              why: () =>
+                "Two global loads for every single multiply-add (0.5 FMAs/load). L1/L2 caches catch some duplicates, but you're still heavily bottlenecked on memory bandwidth.",
+              kTile: k,
+              action: "naive_compute",
+              codeLines: [3, 4, 5, 6],
+              hbmDelta: 16384,
+              smemDelta: 0,
+              fmaDelta: 8192,
+            });
+          }
+          steps.push({
+            phase: "WRITEBACK",
+            title: "Write finished 32×32 tile of C back to HBM",
+            what: () => "Each of the 1,024 threads writes its finished scalar tmp back to Matrix C in HBM.",
+            why: () => "Total for 32,768 FMAs: 65,536 global load requests. Switch to v2 (SMEM tiling) above to cut that by 32×.",
+            kTile: K_TILES - 1,
+            action: "writeback",
+            codeLines: [8],
+            hbmDelta: 0,
+            smemDelta: 0,
+            fmaDelta: 0,
+          });
+        } else if (mode === "smem") {
+          steps.push({
+            phase: "ASSIGN",
+            title: "Assign 32×32 block to 1 SM — reserve Shared Memory tiles",
+            what: () =>
+              useAnalogy
+                ? "Same 32×32 tray, same kitchen (SM) — but now the team clears space on the Shared Prep Counter (SMEM) for two crates: As (32×8) and Bs (8×32)."
+                : "Same 32×32 block (1,024 threads) on 1 SM, now allocating __shared__ As[32][8] and Bs[8][32] in on-chip SMEM.",
+            why: () =>
+              "Why does a whole Thread Block live on one SM? Because all its warps need to read and write this shared SMEM pool.",
+            kTile: -1,
+            action: "assign",
+            codeLines: [0, 1],
+            hbmDelta: 0,
+            smemDelta: 0,
+            fmaDelta: 0,
+          });
+          for (let k = 0; k < K_TILES; k++) {
+            steps.push({
+              phase: `K-TILE ${k + 1}/4 · LOAD`,
+              title: "Cooperate to load 512 floats: HBM → L2 → SMEM",
+              what: () =>
+                useAnalogy
+                  ? `The team makes ONE coordinated freezer run for K-tile ${k + 1}: 256 floats of A + 256 floats of B = 512 floats onto the Shared Prep Counter, then rings __syncthreads().`
+                  : `Threads cooperatively load As[32][8] (256 floats) and Bs[8][32] (256 floats) = 512 floats from HBM into SMEM, then wait at __syncthreads().`,
+              why: () =>
+                "Compare 512 global reads here vs 16,384 in v1 — a 32× drop! Every float loaded from HBM is reused by 32 threads.",
+              kTile: k,
+              action: "hbm_to_smem",
+              codeLines: [2, 3, 4],
+              hbmDelta: 512,
+              smemDelta: 0,
+              fmaDelta: 0,
+            });
+            steps.push({
+              phase: `K-TILE ${k + 1}/4 · COMPUTE`,
+              title: "All 1,024 threads read from SMEM and do 8,192 FMAs",
+              what: () =>
+                useAnalogy
+                  ? "Every chef grabs from the Shared Prep Counter (SMEM) and stirs their 1 dish: 8,192 FMAs done, zero trips to the freezer!"
+                  : "Each thread runs the inner loop i = 0..7, reading As[ty][i] and Bs[i][tx] from SMEM to accumulate its scalar tmp (8,192 FMAs).",
+              why: () =>
+                "Freezer trips are solved, BUT notice the new bottleneck: every single FMA still takes 2 trips to the prep counter (16,384 SMEM reads for 8,192 FMAs).",
+              kTile: k,
+              action: "smem_compute",
+              codeLines: [5, 6, 7, 9],
+              hbmDelta: 0,
+              smemDelta: 16384,
+              fmaDelta: 8192,
+            });
+          }
+          steps.push({
+            phase: "WRITEBACK",
+            title: "Write finished 32×32 tile of C back to HBM",
+            what: () => "After all 4 K-tiles finish, the 1,024 threads write their finished C values back to HBM.",
+            why: () => "Global reads dropped 32× (65,536 → 2,048), but SMEM reads are still 65,536. Switch to v3 (Register tiling) to shrink SMEM reads too.",
+            kTile: K_TILES - 1,
+            action: "writeback",
+            codeLines: [11],
+            hbmDelta: 0,
+            smemDelta: 0,
+            fmaDelta: 0,
+          });
+        } else {
+          steps.push({
+            phase: "ASSIGN",
+            title: "Same 32×32 block, but each thread computes a 2×2 patch in Registers",
+            what: () =>
+              useAnalogy
+                ? "Instead of 1,024 chefs cooking 1 dish each, we use 256 chefs (8 squads across 4 stations). Each chef keeps a 2×2 grid of dishes (accum[2][2]) right on their cutting board (Registers)."
+                : "Still a 32×32 output tile, now computed by 256 threads (8 warps = 2 warps per SMSP). Each thread owns a TM×TN (2×2) accumulator tile inside its SMSP's private Register File.",
+            why: () =>
+              "Fewer threads doing more work per thread lets each thread reuse every float pulled from SMEM across multiple outputs — purely in ~1-cycle registers.",
+            kTile: -1,
+            action: "assign",
+            codeLines: [0, 1],
+            hbmDelta: 0,
+            smemDelta: 0,
+            fmaDelta: 0,
+          });
+          for (let k = 0; k < K_TILES; k++) {
+            steps.push({
+              phase: `K-TILE ${k + 1}/4 · HBM → SMEM`,
+              title: "Load 512 floats from HBM → SMEM (storing As transposed)",
+              what: () =>
+                useAnalogy
+                  ? "Same 1 freezer run (512 floats total) onto the Shared Prep Counter, neatly arranged (As transposed) so each chef's slice sits side-by-side for contiguous reads, then __syncthreads()."
+                  : "256 threads cooperatively load As[8][32] (transposed) and Bs[8][32] = 512 floats from HBM → L2 → SMEM, then hit __syncthreads().",
+              why: () =>
+                "HBM traffic stays tiny (512 floats/tile). Transposing As ensures contiguous, vectorized reads in the next step.",
+              kTile: k,
+              action: "hbm_to_smem",
+              codeLines: [2, 3, 4],
+              hbmDelta: 512,
+              smemDelta: 0,
+              fmaDelta: 0,
+            });
+            steps.push({
+              phase: `K-TILE ${k + 1}/4 · SMEM → REG`,
+              title: "Each thread grabs a_frag[2] & b_frag[2] from SMEM → Registers",
+              what: () =>
+                useAnalogy
+                  ? "Each chef grabs 2 floats of A and 2 floats of B from the prep counter onto their cutting board: 4 floats total (8,192 SMEM reads across all 8 inner k-steps — HALF of v2)."
+                  : "Across 8 inner k-steps, each of the 256 threads loads TM=2 floats of As and TN=2 floats of Bs into registers: 256 × 4 × 8 = 8,192 SMEM reads (2× fewer than v2).",
+              why: () =>
+                "In real kernels with TM=TN=8 on a 128×128 block, each thread reads 8+8 = 16 floats to do 8×8 = 64 FMAs — cutting SMEM reads by 8×.",
+              kTile: k,
+              action: "smem_to_reg",
+              codeLines: [5, 6, 7],
+              hbmDelta: 0,
+              smemDelta: 8192,
+              fmaDelta: 0,
+            });
+            steps.push({
+              phase: `K-TILE ${k + 1}/4 · OUTER PRODUCT`,
+              title: "FP32 CUDA Cores compute 2×2 outer product purely in Registers",
+              what: () =>
+                useAnalogy
+                  ? "Zero walking! Every chef stays at their station and cooks all 2×2 = 4 combinations on their cutting board (8,192 FMAs, zero HBM or SMEM traffic)."
+                  : "Each thread multiplies every pair a_frag[m] * b_frag[n] into accum[m][n]: 256 × 4 × 8 = 8,192 FP32 FMAs at register speed (~1 cycle).",
+              why: () =>
+                "Same 32,768 FMAs as v1 and v2 — but HBM loads are 32× smaller than v1, and SMEM reads are 2× smaller than v2 (and 8× smaller at TM=TN=8).",
+              kTile: k,
+              action: "reg_fma",
+              codeLines: [8, 9, 10, 12],
+              hbmDelta: 0,
+              smemDelta: 0,
+              fmaDelta: 8192,
+            });
+          }
+          steps.push({
+            phase: "WRITEBACK",
+            title: "Write finished 2×2 patches from Registers → Matrix C in HBM",
+            what: () => "Only after ALL 4 K-tiles are done does each thread write its 2×2 accum tile (1,024 floats total) out to HBM.",
+            why: () => "Every tier of the pyramid did its job: fetch big chunks rarely from slow memory, reuse them heavily in fast memory.",
+            kTile: K_TILES - 1,
+            action: "writeback",
+            codeLines: [14],
+            hbmDelta: 0,
+            smemDelta: 0,
+            fmaDelta: 0,
+          });
+        }
+        return steps;
+      }
+
+      const flowState = {
+        mode: "naive",
+        selectedBy: 1,
+        selectedBx: 2,
+        steps: [],
+        stepIdx: 0,
+        progress: 0,
+        playing: false,
+        speed: 1.1,
+        totals: { hbm: 0, smem: 0, fma: 0 },
+      };
+
+      const cBlockRects = [];
+
+      function recalcTotals(idx) {
+        let hbm = 0, smem = 0, fma = 0;
+        for (let i = 0; i <= idx && i < flowState.steps.length; i++) {
+          hbm += flowState.steps[i].hbmDelta;
+          smem += flowState.steps[i].smemDelta;
+          fma += flowState.steps[i].fmaDelta;
+        }
+        flowState.totals = { hbm, smem, fma };
+      }
+
+      function renderCodeBox(mode, activeLines) {
+        const box = document.getElementById("code-box");
+        const modeTag = document.getElementById("code-mode-tag");
+        modeTag.textContent =
+          mode === "naive"
+            ? "v1 · Naive (no SMEM)"
+            : mode === "smem"
+            ? "v2 · SMEM Tiling"
+            : "v3 · 2D Register Tiling";
+
+        box.innerHTML = CODES[mode]
+          .map((item, i) => {
+            const act = activeLines.includes(i);
+            const escSrc = item.src
+              .replace(/&/g, "&amp;")
+              .replace(/</g, "&lt;")
+              .replace(/>/g, "&gt;");
+            const explain = useAnalogy ? item.kitchen : item.note;
+            return `
+              <div class="code-row${act ? " active" : ""}">
+                <span class="code-ln">${i + 1}</span>
+                <code class="code-src">${escSrc}</code>
+                <div class="code-note"><span class="mem-pill ${item.tagCls}">${item.tag}</span>${explain}</div>
+              </div>`;
+          })
+          .join("");
+      }
+
+      function updateFlowUI() {
+        const step = flowState.steps[flowState.stepIdx];
+        recalcTotals(flowState.stepIdx);
+        const smId = (flowState.selectedBy * GRID_N + flowState.selectedBx) % 4;
+
+        document.getElementById("phase-badge").textContent = step.phase;
+        document.getElementById("phase-title").textContent = step.title;
+        document.getElementById("narration-what").textContent = step.what();
+        document.getElementById("narration-why").textContent = step.why();
+
+        document.getElementById("m-kstep").textContent =
+          step.kTile < 0 ? `0 / ${K_TILES}` : `${step.kTile + 1} / ${K_TILES}`;
+        document.getElementById("m-block").textContent = useAnalogy
+          ? `Tray (${flowState.selectedBy},${flowState.selectedBx}) → SM ${smId}`
+          : `Block (${flowState.selectedBy},${flowState.selectedBx}) → SM ${smId}`;
+
+        document.getElementById("m-hbm").textContent = flowState.totals.hbm.toLocaleString();
+        document.getElementById("m-smem").textContent = flowState.totals.smem.toLocaleString();
+        document.getElementById("m-fma").textContent = flowState.totals.fma.toLocaleString();
+
+        const rHbm = flowState.totals.hbm > 0 ? `${(flowState.totals.fma / flowState.totals.hbm).toFixed(1)}×` : "—";
+        const rSmem = flowState.totals.smem > 0 ? `${(flowState.totals.fma / flowState.totals.smem).toFixed(2)}×` : "—";
+        document.getElementById("m-reuse").textContent = `${rHbm} / ${rSmem}`;
+
+        document.getElementById("m-hbm-note").textContent =
+          flowState.mode === "naive" ? "Logical loads (L1/L2 caches some)" : "1 coop load / K-tile";
+        document.getElementById("m-smem-note").textContent =
+          flowState.mode === "naive" ? "SMEM bypassed" : flowState.mode === "smem" ? "2 reads per FMA" : "2× fewer via 2×2 tile";
+
+        document.getElementById("m-footnote").textContent =
+          flowState.mode === "register"
+            ? "Scale-up note: with TM=TN=8 on a 128×128 block (still 256 threads), global reuse hits 64× and SMEM reuse hits 4.0× (8× better than v2)."
+            : flowState.mode === "smem"
+            ? "Global loads dropped 32× vs v1 (65,536 → 2,048), but SMEM reuse is still 0.50× (2 reads per FMA). Try v3 next."
+            : "Every thread fetches its own A & B scalars from global memory — 0.5 FMAs per load (65,536 total loads for 32,768 FMAs).";
+
+        renderCodeBox(flowState.mode, step.codeLines);
+        notifyHeight();
+      }
+
+      function initFlowMode(mode) {
+        flowState.mode = mode;
+        flowState.steps = buildSteps(mode);
+        flowState.stepIdx = 0;
+        flowState.progress = 0;
+        flowState.playing = false;
+        document.getElementById("btn-play").textContent = "Play";
+        updateFlowUI();
+        drawFlowCanvas();
+      }
+
+      function drawFlowCanvas() {
+        const ctx = fctx;
+        const W = LOGICAL_W;
+        const H = LOGICAL_H;
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = P.paper;
+        ctx.fillRect(0, 0, W, H);
+
+        const step = flowState.steps[flowState.stepIdx];
+        const t = flowState.progress;
+        const by = flowState.selectedBy;
+        const bx = flowState.selectedBx;
+        const kTile = step.kTile;
+        const smId = (by * GRID_N + bx) % 4;
+
+        // ===== TOP BOX: HBM / WALK-IN FREEZER =====
+        roundRect(ctx, 18, 14, W - 36, 214, 7);
+        ctx.fillStyle = P.tint;
+        ctx.fill();
+        ctx.strokeStyle =
+          step.action === "hbm_to_smem" || step.action === "naive_compute" || step.action === "writeback"
+            ? P.hbm
+            : P.ruleStrong;
+        ctx.lineWidth = step.action === "hbm_to_smem" || step.action === "naive_compute" ? 2 : 1.1;
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.font = "700 12px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = P.hbm;
+        ctx.fillText(
+          useAnalogy
+            ? "WALK-IN FREEZER · HBM / Global Memory (huge, ~400–600-cycle round trip)"
+            : "HBM / GLOBAL MEMORY (Off-chip DRAM · 80 GB · ~400–600 cycles)",
+          32,
+          35
+        );
+
+        ctx.textAlign = "right";
+        ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = P.muted;
+        ctx.fillText("Grid: 4×4 blocks (each 32×32) · K=32 (4 tiles of 8)", W - 32, 35);
+
+        const cell = 33;
+        const matA = { x: 56, y: 66, rows: GRID_M, cols: K_TILES };
+        const matB = { x: 278, y: 66, rows: K_TILES, cols: GRID_N };
+        const matC = { x: 518, y: 66, rows: GRID_M, cols: GRID_N };
+
+        // Matrix A
+        ctx.textAlign = "center";
+        ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = P.ink;
+        ctx.fillText("A (M × K)", matA.x + (matA.cols * cell) / 2, matA.y - 10);
+
+        let activeAX = matA.x + cell / 2;
+        let activeAY = matA.y + by * cell + cell / 2;
+        for (let r = 0; r < matA.rows; r++) {
+          for (let c = 0; c < matA.cols; c++) {
+            const x = matA.x + c * cell;
+            const y = matA.y + r * cell;
+            const inStrip = r === by;
+            const isCur = inStrip && c === kTile;
+            const isDone = inStrip && kTile >= 0 && c < kTile;
+            ctx.fillStyle = isCur
+              ? "rgba(183, 121, 31, 0.42)"
+              : isDone
+              ? "rgba(183, 121, 31, 0.16)"
+              : inStrip
+              ? "rgba(29, 78, 137, 0.10)"
+              : "#ffffff";
+            ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+            ctx.strokeStyle = isCur ? P.smem : inStrip ? P.sm : P.rule;
+            ctx.lineWidth = isCur ? 2 : 1;
+            ctx.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
+            if (isCur) {
+              activeAX = x + cell / 2;
+              activeAY = y + cell / 2;
+              ctx.fillStyle = P.ink;
+              ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+              ctx.fillText(`A${r},${c}`, x + cell / 2, y + cell / 2 + 3);
+            }
+          }
+        }
+
+        ctx.font = "700 20px Georgia, serif";
+        ctx.fillStyle = P.faint;
+        ctx.fillText("×", 232, matA.y + 72);
+
+        // Matrix B
+        ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = P.ink;
+        ctx.fillText("B (K × N)", matB.x + (matB.cols * cell) / 2, matB.y - 10);
+
+        let activeBX = matB.x + bx * cell + cell / 2;
+        let activeBY = matB.y + cell / 2;
+        for (let r = 0; r < matB.rows; r++) {
+          for (let c = 0; c < matB.cols; c++) {
+            const x = matB.x + c * cell;
+            const y = matB.y + r * cell;
+            const inStrip = c === bx;
+            const isCur = inStrip && r === kTile;
+            const isDone = inStrip && kTile >= 0 && r < kTile;
+            ctx.fillStyle = isCur
+              ? "rgba(31, 122, 140, 0.38)"
+              : isDone
+              ? "rgba(31, 122, 140, 0.14)"
+              : inStrip
+              ? "rgba(29, 78, 137, 0.10)"
+              : "#ffffff";
+            ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+            ctx.strokeStyle = isCur ? P.teal : inStrip ? P.sm : P.rule;
+            ctx.lineWidth = isCur ? 2 : 1;
+            ctx.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
+            if (isCur) {
+              activeBX = x + cell / 2;
+              activeBY = y + cell / 2;
+              ctx.fillStyle = P.ink;
+              ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+              ctx.fillText(`B${r},${c}`, x + cell / 2, y + cell / 2 + 3);
+            }
+          }
+        }
+
+        ctx.font = "700 20px Georgia, serif";
+        ctx.fillStyle = P.faint;
+        ctx.fillText("=", 464, matA.y + 72);
+
+        // Matrix C (clickable)
+        ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = P.ink;
+        ctx.fillText("C (M × N) — click any block", matC.x + (matC.cols * cell) / 2, matC.y - 10);
+
+        cBlockRects.length = 0;
+        let activeCX = matC.x + bx * cell + cell / 2;
+        let activeCY = matC.y + by * cell + cell / 2;
+        for (let r = 0; r < matC.rows; r++) {
+          for (let c = 0; c < matC.cols; c++) {
+            const x = matC.x + c * cell;
+            const y = matC.y + r * cell;
+            cBlockRects.push({ x, y, w: cell, h: cell, by: r, bx: c });
+            const isSel = r === by && c === bx;
+            const done = isSel && step.action === "writeback";
+            ctx.fillStyle = done
+              ? "rgba(42, 123, 79, 0.30)"
+              : isSel
+              ? "rgba(29, 78, 137, 0.22)"
+              : "#ffffff";
+            ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+            ctx.strokeStyle = done ? P.reg : isSel ? P.sm : P.rule;
+            ctx.lineWidth = isSel ? 2.2 : 1;
+            ctx.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
+
+            ctx.font = isSel ? "700 10px ui-monospace, monospace" : "9px ui-monospace, monospace";
+            ctx.fillStyle = isSel ? P.ink : P.faint;
+            ctx.fillText(`${r},${c}`, x + cell / 2, y + cell / 2 + 3);
+
+            if (isSel) {
+              activeCX = x + cell / 2;
+              activeCY = y + cell / 2;
+            }
+          }
+        }
+
+        // Subproblem summary note card inside HBM box
+        const legX = 696;
+        roundRect(ctx, legX, 54, 228, 150, 6);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = P.rule;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.font = "700 11px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = P.ink;
+        ctx.fillText(
+          useAnalogy ? `Order Tray (${by}, ${bx}) → Kitchen SM ${smId}` : `Subproblem: Block (${by}, ${bx}) → SM ${smId}`,
+          legX + 12,
+          74
+        );
+        ctx.font = "11px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = P.muted;
+        ctx.fillText(`• Uses row strip ${by} of A`, legX + 12, 95);
+        ctx.fillText(`• Uses col strip ${bx} of B`, legX + 12, 113);
+        ctx.fillText(`• Slides across K in 4 tiles (BK=8)`, legX + 12, 131);
+        ctx.fillText(`• Computes 32×32 = 1,024 outputs`, legX + 12, 149);
+        ctx.fillStyle = P.smem;
+        ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillText("Ochre = active A tile", legX + 12, 172);
+        ctx.fillStyle = P.teal;
+        ctx.fillText("Teal  = active B tile", legX + 12, 189);
+
+        // ===== MIDDLE BAR: L2 CACHE =====
+        const l2Y = 240;
+        roundRect(ctx, 18, l2Y, W - 36, 32, 6);
+        ctx.fillStyle = "#f2eef7";
+        ctx.fill();
+        ctx.strokeStyle = step.action === "hbm_to_smem" || step.action === "naive_compute" ? P.warp : "#cfc7dd";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.font = "700 11px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = P.warp;
+        ctx.fillText(
+          useAnalogy
+            ? "HALLWAY PANTRY · L2 Cache (shared by all kitchens · hardware-managed · ~50 MB · ~200 cyc)"
+            : "L2 CACHE (On-chip, shared by all SMs · ~50 MB · hardware-managed · ~200 cycles)",
+          W / 2,
+          l2Y + 20
+        );
+
+        // ===== BOTTOM BOX: ONE SM (KITCHEN ROOM) =====
+        const smY = 284;
+        const smH = 444;
+        roundRect(ctx, 18, smY, W - 36, smH, 7);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = P.sm;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.font = "700 12px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = P.sm;
+        ctx.fillText(
+          useAnalogy
+            ? `KITCHEN ROOM · SM ${smId}   ←   cooking Order Tray (${by}, ${bx})`
+            : `STREAMING MULTIPROCESSOR (SM ${smId})   ←   running Thread Block (${by}, ${bx})`,
+          32,
+          smY + 22
+        );
+
+        ctx.textAlign = "right";
+        ctx.font = "11px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = P.muted;
+        ctx.fillText("Whole block stays on 1 SM so all 4 SMSPs share SMEM", W - 32, smY + 22);
+
+        // --- SMEM box ---
+        const smemX = 32;
+        const smemY = smY + 36;
+        const smemW = 282;
+        const smemH = 232;
+        const smemActive =
+          flowState.mode !== "naive" &&
+          (step.action === "hbm_to_smem" || step.action === "smem_compute" || step.action === "smem_to_reg");
+
+        roundRect(ctx, smemX, smemY, smemW, smemH, 6);
+        ctx.fillStyle = flowState.mode === "naive" ? P.tint : "#fdfaf2";
+        ctx.fill();
+        ctx.strokeStyle = smemActive ? P.smem : P.ruleStrong;
+        ctx.lineWidth = smemActive ? 2 : 1.1;
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.font = "700 11px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = flowState.mode === "naive" ? P.faint : P.smem;
+        ctx.fillText(
+          useAnalogy ? "SHARED PREP COUNTER (SMEM + L1)" : "SHARED MEMORY (SMEM) + L1 Pool",
+          smemX + 12,
+          smemY + 20
+        );
+        ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = P.muted;
+        ctx.fillText(
+          flowState.mode === "naive"
+            ? "Not used in v1 Naive"
+            : "SRAM (~20–30 cyc) · Shared by 4 SMSPs",
+          smemX + 12,
+          smemY + 35
+        );
+
+        if (flowState.mode === "naive") {
+          ctx.textAlign = "center";
+          ctx.font = "italic 12px Georgia, Cambria, serif";
+          ctx.fillStyle = P.faint;
+          ctx.fillText(
+            useAnalogy ? "Empty counter — every chef walks" : "Bypassed — every thread fetches",
+            smemX + smemW / 2,
+            smemY + 115
+          );
+          ctx.fillText(
+            useAnalogy ? "straight to the freezer!" : "straight from global memory!",
+            smemX + smemW / 2,
+            smemY + 135
+          );
+        } else {
+          const hasTile = kTile >= 0;
+          const tc = 18;
+          // As
+          const asX = smemX + 26;
+          const asY = smemY + 68;
+          ctx.textAlign = "center";
+          ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = P.smem;
+          ctx.fillText(
+            flowState.mode === "register" ? `As[8][32] (k=${hasTile ? kTile : "—"})` : `As[32][8] (k=${hasTile ? kTile : "—"})`,
+            asX + 36,
+            asY - 8
+          );
+          for (let r = 0; r < 4; r++) {
+            for (let c = 0; c < 4; c++) {
+              const hi =
+                (step.action === "smem_to_reg" || step.action === "smem_compute") &&
+                (flowState.mode === "register" ? r === Math.floor(t * 4) % 4 : c === Math.floor(t * 4) % 4);
+              ctx.fillStyle = !hasTile
+                ? "#ffffff"
+                : hi
+                ? "rgba(183, 121, 31, 0.65)"
+                : "rgba(183, 121, 31, 0.22)";
+              ctx.fillRect(asX + c * tc, asY + r * tc, tc - 2, tc - 2);
+              ctx.strokeStyle = hasTile ? P.smem : P.rule;
+              ctx.lineWidth = 1;
+              ctx.strokeRect(asX + c * tc, asY + r * tc, tc - 2, tc - 2);
+            }
+          }
+
+          // Bs
+          const bsX = smemX + 168;
+          const bsY = smemY + 68;
+          ctx.fillStyle = P.teal;
+          ctx.fillText(`Bs[8][32] (k=${hasTile ? kTile : "—"})`, bsX + 36, bsY - 8);
+          for (let r = 0; r < 4; r++) {
+            for (let c = 0; c < 4; c++) {
+              const hi =
+                (step.action === "smem_to_reg" || step.action === "smem_compute") &&
+                r === Math.floor(t * 4) % 4;
+              ctx.fillStyle = !hasTile
+                ? "#ffffff"
+                : hi
+                ? "rgba(31, 122, 140, 0.62)"
+                : "rgba(31, 122, 140, 0.20)";
+              ctx.fillRect(bsX + c * tc, bsY + r * tc, tc - 2, tc - 2);
+              ctx.strokeStyle = hasTile ? P.teal : P.rule;
+              ctx.lineWidth = 1;
+              ctx.strokeRect(bsX + c * tc, bsY + r * tc, tc - 2, tc - 2);
+            }
+          }
+
+          // __syncthreads() barrier
+          const barY = smemY + 164;
+          const isSync = step.action === "hbm_to_smem" && t > 0.68;
+          roundRect(ctx, smemX + 14, barY, smemW - 28, 48, 5);
+          ctx.fillStyle = isSync ? P.warpFill : "#ffffff";
+          ctx.fill();
+          ctx.strokeStyle = isSync ? P.warp : P.rule;
+          ctx.stroke();
+          ctx.textAlign = "center";
+          ctx.font = "700 10.5px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = isSync ? P.warp : P.muted;
+          ctx.fillText(
+            useAnalogy ? "__syncthreads() (ring the prep bell!)" : "__syncthreads() barrier",
+            smemX + smemW / 2,
+            barY + 20
+          );
+          ctx.font = "10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+          ctx.fillStyle = P.muted;
+          ctx.fillText("All warps wait until As & Bs are loaded", smemX + smemW / 2, barY + 36);
+        }
+
+        // --- 4 SMSPs (4 Cooking Stations) ---
+        const smspAreaX = 334;
+        const smspGap = 10;
+        const smspW = (W - 32 - smspAreaX - smspGap * 3) / 4;
+        const smspY = smY + 36;
+        const smspH = 232;
+
+        const smspCenters = [];
+        for (let s = 0; s < 4; s++) {
+          const sx = smspAreaX + s * (smspW + smspGap);
+          smspCenters.push({ x: sx + smspW / 2, y: smspY });
+
+          const activeMath =
+            step.action === "reg_fma" || step.action === "smem_compute" || step.action === "naive_compute";
+          roundRect(ctx, sx, smspY, smspW, smspH, 6);
+          ctx.fillStyle = P.tint;
+          ctx.fill();
+          ctx.strokeStyle = activeMath ? WARP_STROKE[s] : P.ruleStrong;
+          ctx.lineWidth = activeMath ? 1.8 : 1;
+          ctx.stroke();
+
+          ctx.textAlign = "center";
+          ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = WARP_STROKE[s];
+          ctx.fillText(useAnalogy ? `Station ${s} (SMSP)` : `SMSP ${s}`, sx + smspW / 2, smspY + 19);
+          ctx.font = "10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+          ctx.fillStyle = P.muted;
+          ctx.fillText(
+            flowState.mode === "register" ? "2 warps (64 thr)" : "8 warps (256 thr)",
+            sx + smspW / 2,
+            smspY + 34
+          );
+
+          // Register File (Cutting board)
+          const rfX = sx + 9;
+          const rfY = smspY + 46;
+          const rfW = smspW - 18;
+          const rfH = 102;
+          const rfActive =
+            step.action === "smem_to_reg" || step.action === "reg_fma" || step.action === "smem_compute";
+          roundRect(ctx, rfX, rfY, rfW, rfH, 5);
+          ctx.fillStyle = rfActive ? "#eef6f1" : "#ffffff";
+          ctx.fill();
+          ctx.strokeStyle = rfActive ? P.reg : P.rule;
+          ctx.lineWidth = rfActive ? 1.6 : 1;
+          ctx.stroke();
+
+          ctx.font = "700 10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+          ctx.fillStyle = P.reg;
+          ctx.fillText(
+            useAnalogy ? "Cutting Board (Regs)" : "Register File (~1 cyc)",
+            sx + smspW / 2,
+            rfY + 15
+          );
+
+          if (flowState.mode === "register") {
+            ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.fillStyle = P.smem;
+            ctx.fillText("a_frag[2]", sx + smspW / 2 - 28, rfY + 32);
+            ctx.fillStyle = P.teal;
+            ctx.fillText("b_frag[2]", sx + smspW / 2 + 28, rfY + 32);
+
+            const gx = sx + smspW / 2 - 19;
+            const gy = rfY + 42;
+            const gc = 19;
+            const doneTiles =
+              step.action === "writeback"
+                ? K_TILES
+                : kTile < 0
+                ? 0
+                : step.action === "reg_fma"
+                ? kTile + t
+                : kTile;
+            const alpha = 0.12 + (doneTiles / K_TILES) * 0.73;
+            for (let rr = 0; rr < 2; rr++) {
+              for (let cc = 0; cc < 2; cc++) {
+                ctx.fillStyle = `rgba(42, 123, 79, ${alpha.toFixed(2)})`;
+                ctx.fillRect(gx + cc * gc, gy + rr * gc, gc - 2, gc - 2);
+                ctx.strokeStyle = P.reg;
+                ctx.lineWidth = 0.8;
+                ctx.strokeRect(gx + cc * gc, gy + rr * gc, gc - 2, gc - 2);
+              }
+            }
+            ctx.font = "9px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.fillStyle = P.muted;
+            ctx.fillText("accum[2][2] / thr", sx + smspW / 2, rfY + 95);
+          } else {
+            ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.fillStyle = P.ink;
+            ctx.fillText("float tmp", sx + smspW / 2, rfY + 54);
+            ctx.font = "9px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+            ctx.fillStyle = P.muted;
+            ctx.fillText("(only 1 output / thr)", sx + smspW / 2, rfY + 72);
+          }
+
+          // Compute Units (Stove — FP32 CUDA Cores)
+          const cuY = smspY + 158;
+          const cuH = 62;
+          roundRect(ctx, rfX, cuY, rfW, cuH, 5);
+          ctx.fillStyle =
+            step.action === "naive_compute"
+              ? "rgba(185, 56, 44, 0.08)"
+              : activeMath
+              ? WARP_FILL[s]
+              : "#ffffff";
+          ctx.fill();
+          ctx.strokeStyle =
+            step.action === "naive_compute" ? P.hbm : activeMath ? WARP_STROKE[s] : P.rule;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+
+          ctx.font = "700 10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+          ctx.fillStyle = P.ink;
+          ctx.fillText(useAnalogy ? "Stove (FP32 Cores)" : "FP32 CUDA Cores", sx + smspW / 2, cuY + 22);
+          ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle =
+            step.action === "naive_compute" ? P.hbm : activeMath ? P.reg : P.faint;
+          ctx.fillText(
+            step.action === "reg_fma"
+              ? "2×2 outer FMA!"
+              : step.action === "smem_compute"
+              ? "1×1 FMA (SMEM)"
+              : step.action === "naive_compute"
+              ? "Waiting on HBM..."
+              : "Idle",
+            sx + smspW / 2,
+            cuY + 42
+          );
+        }
+
+        // ===== ANIMATED DATA MOVEMENT =====
+        const smemTopX = smemX + smemW / 2;
+        const smemTopY = smemY;
+
+        if (step.action === "assign") {
+          drawArrow(ctx, activeCX, activeCY + 14, smemX + smemW + 170, smY + 2, P.sm, 2, true);
+          drawDotPacket(ctx, activeCX, activeCY + 14, smemX + smemW + 170, smY + 2, t, P.sm, `Block(${by},${bx})`);
+        } else if (step.action === "hbm_to_smem") {
+          drawArrow(ctx, activeAX, activeAY + 14, smemTopX - 42, smemTopY - 2, P.smem, 2.2);
+          drawDotPacket(ctx, activeAX, activeAY + 14, smemTopX - 42, smemTopY - 2, t, P.smem, "As (256f)");
+          drawArrow(ctx, activeBX, activeBY + 14, smemTopX + 42, smemTopY - 2, P.teal, 2.2);
+          drawDotPacket(ctx, activeBX, activeBY + 14, smemTopX + 42, smemTopY - 2, t, P.teal, "Bs (256f)");
+        } else if (step.action === "naive_compute") {
+          for (let s = 0; s < 4; s++) {
+            const d = smspCenters[s];
+            drawArrow(ctx, activeAX, activeAY + 14, d.x - 10, d.y + 44, P.hbm, 1.4, true);
+            drawDotPacket(ctx, activeAX, activeAY + 14, d.x - 10, d.y + 44, (t + s * 0.15) % 1, P.hbm);
+            drawArrow(ctx, activeBX, activeBY + 14, d.x + 10, d.y + 44, P.hbm, 1.4, true);
+            drawDotPacket(ctx, activeBX, activeBY + 14, d.x + 10, d.y + 44, (t + 0.5 + s * 0.15) % 1, P.hbm);
+          }
+        } else if (step.action === "smem_to_reg" || step.action === "smem_compute") {
+          const srcX = smemX + smemW;
+          const srcY = smemY + 96;
+          for (let s = 0; s < 4; s++) {
+            const destX = smspAreaX + s * (smspW + smspGap) + 10;
+            const destY = smspY + 90;
+            drawArrow(ctx, srcX, srcY, destX, destY, WARP_STROKE[s], 1.6);
+            drawDotPacket(ctx, srcX, srcY, destX, destY, (t + s * 0.12) % 1, s % 2 === 0 ? P.smem : P.teal);
+          }
+        } else if (step.action === "reg_fma") {
+          for (let s = 0; s < 4; s++) {
+            const cx = smspCenters[s].x;
+            drawDotPacket(ctx, cx - 16, smspY + 148, cx - 16, smspY + 162, t, P.reg);
+            drawDotPacket(ctx, cx + 16, smspY + 162, cx + 16, smspY + 148, t, P.reg);
+          }
+        } else if (step.action === "writeback") {
+          for (let s = 0; s < 4; s++) {
+            const src = smspCenters[s];
+            drawArrow(ctx, src.x, src.y + 46, activeCX, activeCY + 14, P.reg, 1.6);
+            drawDotPacket(ctx, src.x, src.y + 46, activeCX, activeCY + 14, (t + s * 0.12) % 1, P.reg);
+          }
+        }
+
+        // ===== BOTTOM INSET INSIDE SM: ZOOM INTO 1 SINGLE THREAD =====
+        const zX = 32;
+        const zY = smY + 280;
+        const zW = W - 64;
+        const zH = 148;
+        const isReg = flowState.mode === "register";
+        const isSmem = flowState.mode === "smem";
+        const isNaive = flowState.mode === "naive";
+
+        const zoomAccent = isReg ? P.reg : isSmem ? P.smem : P.hbm;
+        roundRect(ctx, zX, zY, zW, zH, 6);
+        ctx.fillStyle = isReg ? "#f2f8f4" : isSmem ? "#fdfaf2" : "#fcf4f3";
+        ctx.fill();
+        ctx.strokeStyle = zoomAccent;
+        ctx.lineWidth = 1.3;
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.font = "700 11px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = zoomAccent;
+        ctx.fillText(
+          useAnalogy
+            ? "ZOOM INTO 1 CHEF (1 THREAD) — what happens on 1 tick of inner k:"
+            : "ZOOM INTO 1 THREAD — exact operands & FMAs on 1 tick of inner k:",
+          zX + 14,
+          zY + 20
+        );
+
+        const ratioText = isReg
+          ? "4 SMEM reads → 4 FMAs (1.0× · 2× fewer SMEM reads than v2)"
+          : isSmem
+          ? "2 SMEM reads → 1 FMA (0.5× · still hitting SMEM twice/FMA)"
+          : "2 global loads → 1 FMA (0.5× · hitting slow HBM twice/FMA)";
+        ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const rtw = ctx.measureText(ratioText).width + 16;
+        roundRect(ctx, zX + zW - rtw - 12, zY + 7, rtw, 19, 4);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = zoomAccent;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.textAlign = "center";
+        ctx.fillStyle = zoomAccent;
+        ctx.fillText(ratioText, zX + zW - rtw / 2 - 12, zY + 20);
+
+        // 1. Source of operands
+        const b1X = zX + 14;
+        const bY = zY + 34;
+        const b1W = 224;
+        const bH = 100;
+        roundRect(ctx, b1X, bY, b1W, bH, 5);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = P.ruleStrong;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.font = "700 10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = isNaive ? P.hbm : P.smem;
+        ctx.fillText(
+          isNaive
+            ? useAnalogy
+              ? "1. Walk to Freezer (HBM)"
+              : "1. Read from Global (HBM)"
+            : useAnalogy
+            ? "1. Walk to Prep Counter (SMEM)"
+            : "1. Read from SMEM (~20–30 cyc)",
+          b1X + b1W / 2,
+          bY + 17
+        );
+
+        if (isReg) {
+          const csz = 26;
+          const a0x = b1X + 26;
+          const b0x = b1X + 132;
+          const cy = bY + 34;
+          ["a0", "a1"].forEach((lbl, i) => {
+            ctx.fillStyle = "rgba(183, 121, 31, 0.28)";
+            ctx.fillRect(a0x + i * (csz + 4), cy, csz, csz);
+            ctx.strokeStyle = P.smem;
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(a0x + i * (csz + 4), cy, csz, csz);
+            ctx.fillStyle = P.ink;
+            ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.fillText(lbl, a0x + i * (csz + 4) + csz / 2, cy + 17);
+          });
+          ["b0", "b1"].forEach((lbl, i) => {
+            ctx.fillStyle = "rgba(31, 122, 140, 0.25)";
+            ctx.fillRect(b0x + i * (csz + 4), cy, csz, csz);
+            ctx.strokeStyle = P.teal;
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(b0x + i * (csz + 4), cy, csz, csz);
+            ctx.fillStyle = P.ink;
+            ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+            ctx.fillText(lbl, b0x + i * (csz + 4) + csz / 2, cy + 17);
+          });
+          ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = P.muted;
+          ctx.fillText("Grab 2 + 2 = 4 floats ONCE", b1X + b1W / 2, bY + 84);
+        } else {
+          const csz = 30;
+          const cy = bY + 32;
+          const ax = b1X + 58;
+          const bx2 = b1X + 132;
+          ctx.fillStyle = "rgba(183, 121, 31, 0.28)";
+          ctx.fillRect(ax, cy, csz, csz);
+          ctx.strokeStyle = P.smem;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(ax, cy, csz, csz);
+          ctx.fillStyle = P.ink;
+          ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillText("a", ax + csz / 2, cy + 19);
+
+          ctx.fillStyle = "rgba(31, 122, 140, 0.25)";
+          ctx.fillRect(bx2, cy, csz, csz);
+          ctx.strokeStyle = P.teal;
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(bx2, cy, csz, csz);
+          ctx.fillStyle = P.ink;
+          ctx.fillText("b", bx2 + csz / 2, cy + 19);
+
+          ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = P.muted;
+          ctx.fillText("Grab 1 + 1 = 2 floats", b1X + b1W / 2, bY + 84);
+        }
+
+        // Arrow 1 -> 2
+        const arrX1 = b1X + b1W + 6;
+        const arrX2 = b1X + b1W + 84;
+        const arrY = bY + bH / 2;
+        drawArrow(ctx, arrX1, arrY, arrX2, arrY, zoomAccent, 2);
+        ctx.textAlign = "center";
+        ctx.font = "700 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+        ctx.fillStyle = zoomAccent;
+        ctx.fillText(isReg ? "4 floats" : "2 floats", (arrX1 + arrX2) / 2, arrY - 10);
+        ctx.fillStyle = P.muted;
+        ctx.fillText(isNaive ? "~400–600 cyc" : "~20–30 cyc", (arrX1 + arrX2) / 2, arrY + 18);
+        if (
+          (isNaive && step.action === "naive_compute") ||
+          (isSmem && step.action === "smem_compute") ||
+          (isReg && step.action === "smem_to_reg")
+        ) {
+          drawDotPacket(ctx, arrX1, arrY, arrX2, arrY, t, P.smem);
+          drawDotPacket(ctx, arrX1, arrY, arrX2, arrY, (t + 0.45) % 1, P.teal);
+        }
+
+        // 2. Center box: Registers
+        const b2X = arrX2 + 8;
+        const b2W = 286;
+        roundRect(ctx, b2X, bY, b2W, bH, 5);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = isReg && step.action === "reg_fma" ? P.reg : P.ruleStrong;
+        ctx.lineWidth = isReg && step.action === "reg_fma" ? 2 : 1;
+        ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.font = "700 10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = P.reg;
+        ctx.fillText(
+          isReg
+            ? useAnalogy
+              ? "2. Cutting Board (Registers): 2×2 Outer Product"
+              : "2. Private Registers (~1 cyc): 2×2 Outer Product"
+            : useAnalogy
+            ? "2. Cutting Board (Registers): just 1 dish!"
+            : "2. Private Registers (~1 cyc): 1 scalar FMA",
+          b2X + b2W / 2,
+          bY + 17
+        );
+
+        if (isReg) {
+          const gx = b2X + 76;
+          const gy = bY + 38;
+          const cw = 72;
+          const ch = 22;
+          ctx.font = "700 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillStyle = P.teal;
+          ctx.fillText("b0", gx + cw / 2, gy - 5);
+          ctx.fillText("b1", gx + cw + cw / 2, gy - 5);
+          ctx.fillStyle = P.smem;
+          ctx.fillText("a0", gx - 16, gy + 14);
+          ctx.fillText("a1", gx - 16, gy + ch + 14);
+
+          const activeCell = step.action === "reg_fma" ? Math.floor(t * 4) % 4 : -1;
+          const pairs = [
+            ["a0·b0", "a0·b1"],
+            ["a1·b0", "a1·b1"],
+          ];
+          for (let rr = 0; rr < 2; rr++) {
+            for (let cc = 0; cc < 2; cc++) {
+              const idx = rr * 2 + cc;
+              const lit = activeCell === idx || (step.action === "reg_fma" && idx < activeCell);
+              ctx.fillStyle = lit
+                ? "rgba(42, 123, 79, 0.30)"
+                : "rgba(42, 123, 79, 0.10)";
+              ctx.fillRect(gx + cc * cw + 1, gy + rr * ch + 1, cw - 2, ch - 2);
+              ctx.strokeStyle = lit ? P.reg : "#b6d8c3";
+              ctx.lineWidth = lit ? 1.5 : 1;
+              ctx.strokeRect(gx + cc * cw + 1, gy + rr * ch + 1, cw - 2, ch - 2);
+              ctx.fillStyle = P.ink;
+              ctx.font = lit ? "700 10px ui-monospace, monospace" : "10px ui-monospace, monospace";
+              ctx.fillText(pairs[rr][cc], gx + cc * cw + cw / 2, gy + rr * ch + 15);
+            }
+          }
+          ctx.font = "9.5px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+          ctx.fillStyle = P.reg;
+          ctx.fillText("4 FMAs in registers — ZERO extra SMEM reads!", b2X + b2W / 2, bY + 94);
+        } else {
+          const sx = b2X + 78;
+          const sy = bY + 34;
+          const sw = 130;
+          const sh = 32;
+          const lit = step.action === "smem_compute" || step.action === "naive_compute";
+          roundRect(ctx, sx, sy, sw, sh, 4);
+          ctx.fillStyle = lit ? "rgba(42, 123, 79, 0.20)" : P.tint;
+          ctx.fill();
+          ctx.strokeStyle = lit ? P.reg : P.ruleStrong;
+          ctx.stroke();
+          ctx.fillStyle = P.ink;
+          ctx.font = "700 11px ui-monospace, SFMono-Regular, Menlo, monospace";
+          ctx.fillText("tmp += a * b", sx + sw / 2, sy + 20);
+
+          ctx.font = "10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+          ctx.fillStyle = P.muted;
+          ctx.fillText("Only 1 FMA — then a & b are thrown away!", b2X + b2W / 2, bY + 86);
+        }
+
+        // 3. Right box: Takeaway
+        const b3X = b2X + b2W + 14;
+        const b3W = zX + zW - b3X - 14;
+        roundRect(ctx, b3X, bY, b3W, bH, 5);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+        ctx.strokeStyle = P.ruleStrong;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.textAlign = "left";
+        ctx.font = "700 10px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        ctx.fillStyle = zoomAccent;
+        ctx.fillText(
+          isReg ? "Why v3 beats v2:" : isSmem ? "Why v2 is STILL limited:" : "Why v1 is slow:",
+          b3X + 12,
+          bY + 19
+        );
+
+        ctx.font = "10.5px 'Helvetica Neue', Helvetica, Arial, sans-serif";
+        const takeawayLines = isReg
+          ? [
+              "Each float from SMEM is reused 2×",
+              "right inside ~1-cycle registers.",
+              "• Cuts SMEM traffic in HALF (65.5k → 32.8k)",
+              "• At real 8×8: 16 reads → 64 FMAs!",
+            ]
+          : isSmem
+          ? [
+              "SMEM fixed HBM (32× fewer trips),",
+              "but each thread still owns only 1 cell.",
+              "• Still 2 SMEM reads per 1 FMA",
+              "• Switch to v3 to reuse in Registers!",
+            ]
+          : [
+              "No Shared Memory at all.",
+              "Neighbors fetch the exact same A & B",
+              "elements over and over from HBM/L2.",
+              "• Switch to v2 to share via SMEM!",
+            ];
+        takeawayLines.forEach((line, i) => {
+          ctx.fillStyle = i >= 2 ? P.muted : P.ink;
+          ctx.fillText(line, b3X + 12, bY + 38 + i * 16);
+        });
+      }
+
+      // Controls
+      document.querySelectorAll("#mode-selector .pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#mode-selector .pill").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          initFlowMode(btn.dataset.mode);
+        });
+      });
+
+      document.getElementById("btn-play").addEventListener("click", () => {
+        if (flowState.stepIdx >= flowState.steps.length - 1 && flowState.progress >= 0.99) {
+          flowState.stepIdx = 0;
+          flowState.progress = 0;
+          updateFlowUI();
+        }
+        flowState.playing = !flowState.playing;
+        document.getElementById("btn-play").textContent = flowState.playing ? "Pause" : "Play";
+      });
+
+      document.getElementById("btn-step").addEventListener("click", () => {
+        flowState.playing = false;
+        document.getElementById("btn-play").textContent = "Play";
+        flowState.stepIdx = (flowState.stepIdx + 1) % flowState.steps.length;
+        flowState.progress = 0.08;
+        updateFlowUI();
+        drawFlowCanvas();
+      });
+
+      document.getElementById("btn-reset").addEventListener("click", () => {
+        flowState.playing = false;
+        document.getElementById("btn-play").textContent = "Play";
+        flowState.stepIdx = 0;
+        flowState.progress = 0;
+        updateFlowUI();
+        drawFlowCanvas();
+      });
+
+      document.getElementById("speed-slider").addEventListener("input", (e) => {
+        flowState.speed = parseFloat(e.target.value);
+      });
+
+      document.getElementById("toggle-analogy").addEventListener("change", (e) => {
+        useAnalogy = e.target.checked;
+        updateFlowUI();
+        drawFlowCanvas();
+      });
+
+      document.getElementById("code-drawer").addEventListener("toggle", () => {
+        setTimeout(notifyHeight, 20);
+      });
+
+      canvas.addEventListener("click", (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const mx = ((e.clientX - rect.left) / rect.width) * LOGICAL_W;
+        const my = ((e.clientY - rect.top) / rect.height) * LOGICAL_H;
+        for (const r of cBlockRects) {
+          if (mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h) {
+            flowState.selectedBy = r.by;
+            flowState.selectedBx = r.bx;
+            updateFlowUI();
+            drawFlowCanvas();
+            break;
+          }
+        }
+      });
+
+      function notifyHeight() {
+        if (window.parent && window.parent !== window) {
+          const h = document.getElementById("widget-root").offsetHeight + 2;
+          window.parent.postMessage({ type: "embed-height", src: "embeds/tiling-ladder.html", height: h }, "*");
+        }
+      }
+
+      window.addEventListener("resize", () => {
+        setupRetinaCanvas();
+        drawFlowCanvas();
+        notifyHeight();
+      });
+
+      let lastTime = performance.now();
+      function tick(now) {
+        const dt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+        if (flowState.playing) {
+          flowState.progress += dt * 0.55 * flowState.speed;
+          if (flowState.progress >= 1) {
+            if (flowState.stepIdx < flowState.steps.length - 1) {
+              flowState.stepIdx++;
+              flowState.progress = 0;
+              updateFlowUI();
+            } else {
+              flowState.progress = 1;
+              flowState.playing = false;
+              document.getElementById("btn-play").textContent = "Replay";
+            }
+          }
+          drawFlowCanvas();
+        }
+        requestAnimationFrame(tick);
+      }
+
+      setupRetinaCanvas();
+      initFlowMode("naive");
+      requestAnimationFrame(tick);
+      setTimeout(notifyHeight, 60);
+    })();
+  </script>
+</body>
+</html>
