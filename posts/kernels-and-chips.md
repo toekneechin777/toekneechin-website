@@ -1,6 +1,6 @@
 ---
-title: Understanding Kernels is one of the keys to unlocking RSI
-date: 2026-12-01
+title: Understanding Kernels is One of the Keys to Unlocking RSI
+date: 2026-12-21T00:00:00.000Z
 tags: [ML Systems, CUDA, Triton, Pallas, Hardware]
 summary: A first-principles walkthrough of how GPU kernels move data, how modern chips automate tiling, and an interactive kernel puzzle comparing CUDA, Triton, and Pallas.
 ---
@@ -66,9 +66,9 @@ In deep learning, matrix multiplication is the main event because of a **surface
 
 The punchline: **you didn't change the math at all**, yet failing to reuse data collapses your arithmetic intensity from $\frac{N}{3}$ down to **0.5 FLOPs/byte**—leaving roughly 99% of an H100's Tensor Cores sitting idle. Every optimization in the rest of this post exists to push that dot back to the right across the roofline ridge point.
 
-![NVIDIA H100 SXM Roofline Model](images/h100-roofline.svg)
+![NVIDIA H100 SXM Roofline Model](images/kernels-and-chips/h100-sxm-roofline.svg)
 
-*Figure 1: NVIDIA H100 SXM roofline model (`3.35 TB/s` HBM3, dense peaks). Moving from a naive loop (`B = 1`) to tiled kernels slides the workload up the 45° bandwidth ceiling toward the BF16 Tensor Core plateau.*
+*Figure 1: NVIDIA H100 SXM roofline model (*`3.35 TB/s` *HBM3, dense peaks). Moving from a naive loop (*`B = 1`*) to tiled kernels slides the workload up the 45° bandwidth ceiling toward the BF16 Tensor Core plateau.*
 
 If you don't respect the chip's memory hierarchy, you stay trapped on the left side of the roofline - so lets see how these chips are actually built. 
 
@@ -84,7 +84,7 @@ Because of this the name of the game in kernel engineering is trying to keep you
 
 In real silicon (using H100 ballpark numbers), that kitchen maps onto a **4-tier memory pyramid**:
 
-![GPU Memory Hierarchy vs. The Overcooked Kitchen](images/memory_pyramid.jpeg)
+![GPU Memory Hierarchy vs. The Overcooked Kitchen](images/kernels-and-chips/gpu-memory-hierarchy-pyramid.jpeg)
 
 *Figure 2: The 4-tier GPU memory hierarchy (H100 ballpark specs) mapped onto the Overcooked kitchen analogy — from ~1-cycle private registers up to ~400–600-cycle HBM.*
 
@@ -131,7 +131,7 @@ Remember the tiling formula from Section 1: arithmetic intensity scales with you
 
 :::embed embeds/tiling-ladder.html 1020
 
-*Figure 4: Interactive 3-level tiling walkthrough (`32×32` output block, `K = 32`). Switch between `v1` (Naive), `v2` (SMEM tiling), and `v3` (2D Register tiling), click any block in `C`, and press Play or Step to watch memory traffic drop while total FMAs stay identical (`32,768`).*
+*Figure 4: Interactive 3-level tiling walkthrough (*`32×32` *output block,* `K = 32`*). Switch between* `v1` *(Naive),* `v2` *(SMEM tiling), and* `v3` *(2D Register tiling), click any block in* `C`*, and press Play or Step to watch memory traffic drop while total FMAs stay identical (*`32,768`*).*
 
 You can use the interactive walkthrough above to step through all three versions and watch the memory counters drop. Here is the core bottleneck that forces each jump:
 
@@ -158,7 +158,7 @@ On each tick of the inner $k$ loop, the thread pulls just $T_M$ floats from `As`
 
 :::embed embeds/inside-sm.html 860
 
-*Figure 5: Zoom inside one SM (4 SMSPs). Click any thread tile `T(r, c)` or step `inner k = 0..3` to trace how `a_frag` and `b_frag` stream from shared SMEM into one SMSP's private 64 KB Register File for the `2×2` outer product.*
+*Figure 5: Zoom inside one SM (4 SMSPs). Click any thread tile* `T(r, c)` *or step* `inner k = 0..3` *to trace how* `a_frag` *and* `b_frag` *stream from shared SMEM into one SMSP's private 64 KB Register File for the* `2×2` *outer product.*
 
 ### The last-mile hardware plumbing
 
@@ -177,6 +177,81 @@ Writing all of this by hand on FP32 CUDA Cores already takes real effort. Now im
 ## 4. How modern chips automate the ladder (Hopper, Blackwell & TPU)
 
 [TODO: Draft gen table + Hopper 3-track + mention UMMA + GPU vs TPU contrast table]
+
+In Section 3, we had to manually orchestrate every single step of the tiling ladder: threads issued `float4` loads, copied tiles through registers into SMEM, rang the `__syncthreads()` bell twice per loop, and juggled double buffers by hand.
+
+That worked when FP32 CUDA Cores were the stove. Then NVIDIA added **Tensor Cores**—dedicated matrix-multiply units an order of magnitude faster than scalar cores. Suddenly, the bottleneck flipped: if your chefs spend half their cycles issuing memory instructions, computing addresses, and waiting at block-wide `__syncthreads()` barriers, the Tensor Cores sit starving.
+
+Over the last three GPU generations, NVIDIA's solution has been simple: **take every manual trick from Section 3 and bake it straight into silicon.**
+
+| **Feature**                | **Ampere (`sm80`)**                                              | **Hopper (`sm90`)**                                                  | **Blackwell (`sm100`)**                                                                 |
+| -------------------------- | ---------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| **HBM $\rightarrow$ SMEM** | `cp.async` (threads still compute addresses, bypasses registers) | **TMA** (1 thread launches a full 2D tile copy + hardware swizzling) | **TMA** (plus 2-CTA multicast across paired SMs)                                        |
+| **Matrix Math**            | `mma.sync` (**1 warp / 32 threads**, synchronous)                | `wgmma` (**1 warpgroup / 128 threads**, async, reads SMEM directly)  | `tcgen05.mma` / **UMMA** (**1 single thread** launches it, async, supports 2-CTA pairs) |
+| **Synchronization**        | `__syncthreads()` (freezes whole CTA)                            | `mbarrier` (async producer/consumer signaling)                       | `mbarrier` (plus cross-CTA cluster barriers)                                            |
+| **Accumulators**           | Register File (256 KB)                                           | Register File (256 KB)                                               | **TMEM** (dedicated 256 KB Tensor Memory)                                               |
+
+![Ampere, Hopper, and Blackwell Tensor Core Dataflow Progression](images/kernels-and-chips/ampere-hopper-blackwell-dataflow.jpeg)
+
+*Figure 6: Dataflow progression across Ampere (`sm80`), Hopper (`sm90`), and Blackwell (`sm100`) — from staging inputs and accumulators in the Register File (`mma.sync`), to direct SMEM reads (`wgmma`), to dedicated 256 KB Tensor Memory (`TMEM`) accumulators (`tcgen05.mma`) that free the Register File from the inner loop.*
+
+### From thread tiling to warp and warpgroup tiling
+
+Notice how the unit of execution changed in that table. In Section 3, we chopped a CTA tile (say, $128 \times 128$) straight into individual thread register tiles ($8 \times 8$), because scalar CUDA Cores let a single thread run FMAs on its own. Tensor Cores do not work that way, instead they execute matrix instructions collectively across a group of threads.
+
+- **Ampere (**`mma.sync` **— warp-level tiling):** An `mma.sync` instruction requires an entire **warp (32 threads)** to cooperate on a single 2D matrix tile. Instead of assigning threads directly across the CTA, you insert a middle layer aka **warp-level tiling**. This chops the $128 \times 128$ CTA tile into dedicated 2D sub-tiles (like $64 \times 32$) where each warp owns and computes its own slice together.
+- **Hopper (**`wgmma` **— warpgroup-level tiling):** `wgmma` scales that up one more notch to a **warpgroup (4 warps / 128 threads)** operating together on an even larger tile, reading inputs straight out of SMEM without staging them through registers first.
+
+### Hopper's leap: Warp Specialization and `mbarrier`
+
+Even with faster instructions, the old synchronous loop (`load` $\rightarrow$ `__syncthreads()` $\rightarrow$ `compute` $\rightarrow$ `__syncthreads()`) wastes too much time. Ringing a kitchen-wide bell freezes every chef in the room just because one delivery is still on the way.
+
+Hopper (`H100`) breaks this with **three hardware primitives** that let you run a fully asynchronous pipeline:
+
+1. **TMA (Tensor Memory Accelerator):** Instead of 128 threads calculating pointer offsets to copy a tile from HBM to SMEM, **one single thread** hands a tensor descriptor to the TMA hardware engine. TMA fetches the entire 2D tile asynchronously in the background, handles out-of-bounds clamping, and applies **SMEM XOR swizzling automatically** on the way in.
+2. **Warp Specialization (Producer vs. Consumer):** Because TMA only needs one thread to fire loads, you stop making every warp do the same job. You split the CTA into dedicated roles:
+   - **Producer warp (the delivery runner):** Does zero math. It just fires TMA requests to keep SMEM buffers stocked.
+   - **Consumer warpgroups (the line cooks):** Do zero HBM loading. They continuously feed `wgmma` instructions to the Tensor Cores as soon as tiles land in SMEM.
+3. `mbarrier` **(replacing** `__syncthreads()`**):** Instead of halting the entire CTA, producers and consumers coordinate through lightweight asynchronous barriers (`mbarrier`). When TMA finishes dropping tile $k$ onto the prep counter, it automatically flips the `mbarrier` for that buffer. The consumer warpgroup starts cooking on tile $k$ immediately and signals a second `mbarrier` when it is done so the producer can safely refill that slot.
+
+![Hopper Asynchronous Warp-Specialized Pipeline](images/kernels-and-chips/hopper-warp-specialized-pipeline.jpeg)
+
+*Figure 7: Hopper asynchronous warp-specialized pipeline. The producer warp continuously issues TMA loads (`HBM → SMEM`) while the 128-thread consumer warpgroup runs `wgmma` on the alternating SMEM buffer, coordinated via `mbarrier` arrive/release signals.*
+
+This asynchronous design also unlocks **persistent kernels,** a hardware fix for **wave quantization** from Section 3. Instead of launching thousands of short-lived CTAs and paying for an empty tail wave, you launch exactly one CTA per SM (132 on an H100) and loop over output tiles in software. That lets you overlap the epilogue (writing finished tile $i$ back to HBM) with the TMA load for tile $i+1$.
+
+### Blackwell's twist: Fixing the Register File bottleneck
+
+Hopper solved data movement into SMEM, which immediately exposed the next wall: **the Register File**.
+
+In `wgmma`, the giant FP32 accumulator matrix still lives in the SM's 256 KB Register File. That eats up so many registers that you constantly risk **register spilling**, where the compiler runs out of registers and is forced to dump overflow values back out to slow HBM/L2 ("local memory"). This is especially painful in fused kernels like FlashAttention, where scalar CUDA Cores need register space right next to the Tensor Cores to run softmax.
+
+Blackwell (`B200`) fixes this with two clean changes:
+
+- **TMEM (256 KB Tensor Memory):** A brand-new, dedicated on-chip memory tier sitting right beside the Tensor Core solely for accumulators. During the inner $K$-loop, `tcgen05.mma` reads from SMEM and accumulates directly into TMEM without touching the Register File at all. Threads only pull the finished tile from TMEM into registers (`tcgen05.ld`) at the very end for the epilogue.
+- **Single-thread launch + 2-CTA pairs:** Launching a massive Tensor Core op no longer requires herding 128 threads in lockstep—a **single thread** issues `tcgen05.mma`. Better yet, two neighboring CTAs in a cluster can pair up (`cta_group::2`) to compute a single giant tile (like $256 \times 256$) together, sharing their inputs across SMs. Remember our formula from Section 1 ($AI = B / b$): doubling the effective tile size cuts HBM traffic in half again.
+
+### The plot twist: How Google TPUs skip half of this
+
+If you zoom out, notice the arc NVIDIA just took: GPUs started as thousands of independent scalar threads sharing caches, and spent a decade bolting on TMA, `mbarrier`, TMEM, and 2-CTA clusters to turn them into asynchronous tile engines.
+
+**Google TPUs** took the opposite bet from day one. Instead of building a general-purpose kitchen with 132 tiny rooms and thousands of independent chefs, a TPU is an industrial factory line built strictly around giant matrix tiles.
+
+| **Dimension**            | **NVIDIA GPU (Hopper / Blackwell)**                                          | **Google TPU (v5p / v6e Trillium)**                                                              |
+| ------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| **Execution model**      | **SIMT** (thousands of threads grouped into warps, hardware warp schedulers) | **SIMD / VLIW** (1 scalar control thread driving massive vector & matrix units)                  |
+| **Matrix engine**        | 100+ SMs with small distributed Tensor Cores                                 | 1–2 massive **MXUs** (e.g., $128 \times 128$ or $256 \times 256$ systolic arrays) per core       |
+| **Scalar / vector math** | CUDA Cores (mixed right next to Tensor Cores)                                | Dedicated **VPU** (Vector Processing Unit)                                                       |
+| **On-chip memory**       | Small SMEM (~228 KB/SM) + Registers + TMEM + hardware L1/L2 caches           | One massive, **software-managed VMEM** scratchpad (tens of MBs per core), no hardware data cache |
+| **Data movement**        | TMA + hardware caching + warp-level latency hiding                           | Explicit **DMA engine** statically scheduled by the XLA compiler (or **Pallas**)                 |
+
+Because a TPU has no hardware caches to thrash and no warp schedulers juggling thousands of threads, you don't worry about occupancy, register spilling, or bank-conflict swizzling in the same way. The tradeoff is flexibility: when your workload is dense matrix math and regular tiles, the TPU's giant systolic array and explicit DMA pipeline are brutally efficient; when your workload gets messy, sparse, or branch-heavy, the GPU's fine-grained thread hierarchy still shines.
+
+![NVIDIA H100 SXM5 GPU vs. Google TPU Architecture](images/kernels-and-chips/nvidia-gpu-vs-google-tpu-architecture.jpeg)
+
+*Figure 8: Architectural contrast between an NVIDIA H100 SXM5 GPU (SIMT with 132 SMs, hardware warp schedulers, and hardware-managed L1/L2 caches) and a Google TPU TensorCore (VLIW/SIMD with compiler-scheduled Scalar, Vector, and Matrix Multiply Units backed by software-managed VMEM).*
+
+Whether you are writing CUDA/CuTe for Blackwell, Triton for Hopper, or Pallas for TPU, the underlying physics never changes: **push your arithmetic intensity past the ridge point, keep the scratchpad full, and never let the math unit wait on HBM.** Now let's put that intuition to work in an interactive kernel lab.
 
 ---
 

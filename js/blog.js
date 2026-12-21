@@ -64,7 +64,7 @@ function parsePost(raw, slug) {
 /**
  * Minimal markdown -> HTML converter.
  * Supports: headings, bold, italic, code blocks, inline code,
- * links, images, lists, blockquotes, paragraphs, hr.
+ * links, images, tables, lists, blockquotes, paragraphs, hr.
  */
 function markdownToHtml(md) {
   let html = md;
@@ -152,6 +152,58 @@ function markdownToHtml(md) {
   html = html.replace(
     /\[([^\]]+)\]\(([^)]+)\)/g,
     '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>'
+  );
+
+  // Markdown pipe tables
+  const parseTableRow = (line) =>
+    line
+      .trim()
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .replace(/\\\|/g, "\u0000PIPE\u0000")
+      .split("|")
+      .map((cell) => cell.trim().replace(/\u0000PIPE\u0000/g, "|"));
+
+  html = html.replace(
+    /(?:^|\n)((?:\|?.+\|.+\n)\|?[\t ]*:?-{3,}:?[\t ]*(?:\|[\t ]*:?-{3,}:?[\t ]*)+\|?(?:\n\|?.+\|.*)+)(?=\n|$)/g,
+    (m, block) => {
+      const lines = block.trim().split("\n");
+      const sepCells = parseTableRow(lines[1]);
+      if (!sepCells.length || !sepCells.every((c) => /^:?-{3,}:?$/.test(c))) {
+        return m;
+      }
+      const aligns = sepCells.map((c) => {
+        if (c.startsWith(":") && c.endsWith(":")) return "center";
+        if (c.endsWith(":")) return "right";
+        if (c.startsWith(":")) return "left";
+        return "";
+      });
+      let headerCells = parseTableRow(lines[0]);
+      let bodyLines = lines.slice(2);
+      // Handle pasted tables that start with a blank header row above the separator
+      if (headerCells.every((c) => c === "") && bodyLines.length > 0) {
+        headerCells = parseTableRow(bodyLines.shift());
+      }
+      const cellAttr = (i) => (aligns[i] ? ` style="text-align:${aligns[i]}"` : "");
+      const thead =
+        "<thead><tr>" +
+        headerCells.map((c, i) => `<th${cellAttr(i)}>${c}</th>`).join("") +
+        "</tr></thead>";
+      const tbody =
+        "<tbody>" +
+        bodyLines
+          .map((line) => {
+            const cells = parseTableRow(line);
+            return (
+              "<tr>" +
+              cells.map((c, i) => `<td${cellAttr(i)}>${c}</td>`).join("") +
+              "</tr>"
+            );
+          })
+          .join("") +
+        "</tbody>";
+      return `\n\n<div class="article-table-wrap"><table>${thead}${tbody}</table></div>\n\n`;
+    }
   );
 
   // Unordered lists (preserve surrounding blank lines so following paragraphs get <p> tags)
