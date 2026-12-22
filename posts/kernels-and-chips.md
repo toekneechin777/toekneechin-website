@@ -3,6 +3,7 @@ title: Understanding Kernels is One of the Keys to Unlocking RSI
 date: 2026-12-21T00:00:00.000Z
 tags: [ML Systems, CUDA, Triton, Pallas, Hardware]
 summary: A first-principles walkthrough of how GPU kernels move data, how modern chips automate tiling, and an interactive kernel puzzle comparing CUDA, Triton, and Pallas.
+image: images/kernels-and-chips/kernel-and-chip-cover.jpeg
 ---
 
 

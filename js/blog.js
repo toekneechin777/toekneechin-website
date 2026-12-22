@@ -57,6 +57,7 @@ function parsePost(raw, slug) {
     date: meta.date || "",
     tags: meta.tags || [],
     summary: meta.summary || "",
+    image: meta.image || "",
     body,
   };
 }
@@ -303,21 +304,28 @@ async function renderBlogList(container) {
     .map(
       (p) => `
       <a class="blog-post-link" href="post.html?slug=${p.slug}">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <div class="card-title">${p.title}</div>
-              <div class="card-subtitle">${p.summary}</div>
-            </div>
-            <div class="card-date">${formatDate(p.date)}</div>
-          </div>
+        <div class="card${p.image ? " card--with-thumb" : ""}">
           ${
-            p.tags && p.tags.length
-              ? `<div>${p.tags
-                  .map((t) => `<span class="card-tag">${t}</span>`)
-                  .join("")}</div>`
+            p.image
+              ? `<div class="blog-card-thumb"><img src="${p.image}" alt="${p.title}" loading="lazy"></div>`
               : ""
           }
+          <div class="blog-card-body">
+            <div class="card-header">
+              <div>
+                <div class="card-title">${p.title}</div>
+                <div class="card-subtitle">${p.summary}</div>
+              </div>
+              <div class="card-date">${formatDate(p.date)}</div>
+            </div>
+            ${
+              p.tags && p.tags.length
+                ? `<div>${p.tags
+                    .map((t) => `<span class="card-tag">${t}</span>`)
+                    .join("")}</div>`
+                : ""
+            }
+          </div>
         </div>
       </a>`
     )
@@ -350,6 +358,11 @@ async function renderPost(container) {
         ? " · " + post.tags.map((t) => `#${t}`).join(" ")
         : ""
     }</div>
+      ${
+        post.image
+          ? `<div class="article-hero"><img src="${post.image}" alt="${post.title}"></div>`
+          : ""
+      }
       <div class="article-body">${markdownToHtml(post.body)}</div>`;
   } catch (e) {
     container.innerHTML = `
