@@ -292,7 +292,7 @@
         </div>
       </div>
       <label class="analogy-toggle" title="Switch labels between pure GPU terms and Overcooked kitchen metaphors">
-        <input type="checkbox" id="toggle-analogy" checked />
+        <input type="checkbox" id="toggle-analogy" />
         <span class="toggle-track"><span class="toggle-thumb"></span></span>
         <span>Overcooked analogy</span>
       </label>
@@ -300,9 +300,9 @@
 
     <div class="toolbar">
       <div class="segmented" id="warps-selector">
-        <button class="pill" data-warps="1">1 warp / SMSP</button>
+        <button class="pill active" data-warps="1">1 warp / SMSP</button>
         <button class="pill" data-warps="2">2 warps / SMSP</button>
-        <button class="pill active" data-warps="4">4 warps / SMSP</button>
+        <button class="pill" data-warps="4">4 warps / SMSP</button>
       </div>
       <div class="playback">
         <button id="btn-play" class="btn primary">Pause</button>
@@ -371,9 +371,9 @@
       const canvas = document.getElementById("latency-canvas");
       const ctx = canvas.getContext("2d");
 
-      let useAnalogy = true;
+      let useAnalogy = false;
       const state = {
-        numWarps: 4,
+        numWarps: 1,
         cycle: 0,
         playing: true,
         accumMs: 0,

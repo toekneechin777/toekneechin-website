@@ -404,13 +404,13 @@
   <div class="widget" id="widget-root">
     <div class="header">
       <div>
-        <div class="title" id="w-title">Inside 1 Kitchen (SM): Shared SMEM + 4 Cooking Stations (SMSPs)</div>
+        <div class="title" id="w-title">Inside 1 SM: Shared SMEM + 4 Sub-Partitions (SMSPs)</div>
         <div class="subtitle">
           Scaled diagram (4 threads shown per warp; real warp = 32 threads) · click any thread tile T(r, c) to trace its SMEM → Register outer product
         </div>
       </div>
       <label class="analogy-toggle" title="Switch labels between pure GPU terms and Overcooked kitchen metaphors">
-        <input type="checkbox" id="toggle-analogy" checked />
+        <input type="checkbox" id="toggle-analogy" />
         <span class="toggle-track"><span class="toggle-thumb"></span></span>
         <span>Overcooked analogy</span>
       </label>
@@ -448,13 +448,13 @@
 
     <div class="metrics">
       <div class="metric">
-        <div class="metric-label" id="lbl-thr">Selected Chef</div>
+        <div class="metric-label" id="lbl-thr">Selected Thread</div>
         <div class="metric-val green" id="m-thr">T(1, 2)</div>
         <div class="metric-sub" id="m-patch">Owns C[2..3][4..5]</div>
       </div>
       <div class="metric">
-        <div class="metric-label" id="lbl-smsp">Squad &amp; Station</div>
-        <div class="metric-val navy" id="m-warp">Squad 1 · SMSP 1</div>
+        <div class="metric-label" id="lbl-smsp">Warp &amp; SMSP</div>
+        <div class="metric-val navy" id="m-warp">Warp 1 · SMSP 1</div>
         <div class="metric-sub">Private 64 KB Reg File</div>
       </div>
       <div class="metric">
@@ -523,7 +523,7 @@
       const canvas = document.getElementById("sm-canvas");
       const ctx = canvas.getContext("2d");
 
-      let useAnalogy = true;
+      let useAnalogy = false;
       const smState = {
         kInner: 0,
         playing: false,
