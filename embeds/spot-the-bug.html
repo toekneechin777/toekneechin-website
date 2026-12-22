@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spot the Bug — Interactive GPU Kernel Puzzle</title>
+  <style>
+    :root {
+      --bg: #faf8f4;
+      --bg-header: #f2efe9;
+      --bg-code: #ffffff;
+      --border: #e2dfd7;
+      --ink: #1e293b;
+      --muted: #64748b;
+
+      --sage: #4d7c5b;
+      --sage-soft: #e8f1eb;
+      --terra: #b85343;
+      --terra-soft: #f7e8e6;
+      --amber: #c2843a;
+      --amber-soft: #f9f0e1;
+      --steel: #3b6998;
+      --steel-soft: #e7eff6;
+
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      background: transparent;
+      color: var(--ink);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .widget {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 22px 20px;
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--terra);
+      margin-bottom: 3px;
+    }
+
+    .title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+      line-height: 1.3;
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 3px;
+      line-height: 1.45;
+    }
+
+    /* Progress & challenge switcher */
+    .progress-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .progress-text {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .step-dots {
+      display: inline-flex;
+      gap: 5px;
+      background: var(--bg-header);
+      border: 1px solid var(--border);
+      padding: 3px;
+      border-radius: 7px;
+    }
+
+    .step-dot {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 5px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .step-dot:hover {
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.7);
+    }
+
+    .step-dot.active {
+      background: var(--steel);
+      color: #ffffff;
+    }
+
+    .step-dot.solved:not(.active) {
+      background: var(--sage-soft);
+      color: var(--sage);
+      border-color: rgba(77, 124, 91, 0.28);
+    }
+
+    /* Challenge meta banner */
+    .challenge-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: var(--bg-header);
+      border: 1px solid var(--border);
+      border-bottom: none;
+      border-radius: 8px 8px 0 0;
+      padding: 10px 14px;
+    }
+
+    .challenge-title-group {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      flex-wrap: wrap;
+    }
+
+    .tag {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 4px;
+      letter-spacing: 0.02em;
+    }
+
+    .tag-amber {
+      background: var(--amber-soft);
+      color: #956122;
+      border: 1px solid rgba(194, 132, 58, 0.3);
+    }
+
+    .tag-steel {
+      background: var(--steel-soft);
+      color: var(--steel);
+      border: 1px solid rgba(59, 105, 152, 0.25);
+    }
+
+    .challenge-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .prompt-hint {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .context-box {
+      background: #fdfcf9;
+      border-left: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      padding: 9px 14px;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .context-box strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .context-box code {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--bg-header);
+      padding: 1px 5px;
+      border-radius: 3px;
+      color: var(--ink);
+    }
+
+    /* Interactive code block */
+    .code-wrap {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-top: none;
+      border-radius: 0 0 8px 8px;
+      overflow-x: auto;
+      padding: 8px 0;
+    }
+
+    .code-line {
+      display: flex;
+      align-items: baseline;
+      width: 100%;
+      min-width: max-content;
+      border: none;
+      border-left: 3px solid transparent;
+      background: transparent;
+      text-align: left;
+      font-family: var(--mono);
+      font-size: 12.75px;
+      line-height: 1.68;
+      padding: 1px 14px 1px 0;
+      cursor: pointer;
+      color: var(--ink);
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+
+    .code-line:hover {
+      background: var(--steel-soft);
+      border-left-color: var(--steel);
+    }
+
+    .code-line.is-blank {
+      cursor: default;
+    }
+
+    .code-line.is-blank:hover {
+      background: transparent;
+      border-left-color: transparent;
+    }
+
+    .code-line.wrong {
+      background: var(--terra-soft);
+      border-left-color: var(--terra);
+    }
+
+    .code-line.correct {
+      background: var(--sage-soft);
+      border-left-color: var(--sage);
+    }
+
+    .ln {
+      display: inline-block;
+      width: 38px;
+      padding-right: 12px;
+      text-align: right;
+      color: #94a3b8;
+      user-select: none;
+      flex-shrink: 0;
+      font-size: 11.5px;
+    }
+
+    .code-line.correct .ln { color: var(--sage); font-weight: 700; }
+    .code-line.wrong .ln { color: var(--terra); font-weight: 700; }
+
+    .code-text {
+      white-space: pre;
+      flex: 1;
+    }
+
+    .line-pill {
+      margin-left: 12px;
+      font-family: var(--sans);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      letter-spacing: 0.03em;
+    }
+
+    .line-pill.ok {
+      background: var(--sage);
+      color: #ffffff;
+    }
+
+    .line-pill.err {
+      background: var(--terra);
+      color: #ffffff;
+    }
+
+    /* Syntax tokens (warm textbook palette) */
+    .tok-kw { color: var(--steel); font-weight: 600; }
+    .tok-fn { color: #8c5319; }
+    .tok-cm { color: #7c899b; font-style: italic; }
+    .tok-num { color: var(--sage); }
+
+    /* Feedback / Explanation card */
+    .feedback {
+      margin-top: 14px;
+      border-radius: 8px;
+      padding: 13px 15px;
+      border: 1px solid var(--border);
+      display: none;
+      animation: fadeSlide 0.18s ease-out;
+    }
+
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(-4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .feedback.visible { display: block; }
+
+    .feedback.state-wrong {
+      background: var(--terra-soft);
+      border-color: rgba(184, 83, 67, 0.35);
+    }
+
+    .feedback.state-correct {
+      background: var(--sage-soft);
+      border-color: rgba(77, 124, 91, 0.35);
+    }
+
+    .feedback-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .feedback-status {
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .feedback.state-wrong .feedback-status { color: var(--terra); }
+    .feedback.state-correct .feedback-status { color: var(--sage); }
+
+    .feedback-body {
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: var(--ink);
+    }
+
+    .feedback-body code {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: rgba(255, 255, 255, 0.72);
+      border: 1px solid rgba(30, 41, 59, 0.08);
+      padding: 1px 5px;
+      border-radius: 3px;
+    }
+
+    .diff-box {
+      margin-top: 10px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .diff-row {
+      padding: 4px 12px;
+      white-space: pre;
+    }
+
+    .diff-del {
+      background: var(--terra-soft);
+      color: #8f3527;
+    }
+
+    .diff-add {
+      background: var(--sage-soft);
+      color: #2f5b3c;
+      font-weight: 600;
+    }
+
+    /* Footer controls */
+    .footer {
+      margin-top: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .footer-left {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .footer-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      appearance: none;
+      font-family: var(--sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 13px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--ink);
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .btn:hover:not(:disabled) {
+      background: var(--bg-header);
+      border-color: #cfc9bc;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .btn.primary {
+      background: var(--steel);
+      border-color: var(--steel);
+      color: #ffffff;
+    }
+
+    .btn.primary:hover:not(:disabled) {
+      background: #2f5780;
+      border-color: #2f5780;
+    }
+
+    .btn.sage {
+      background: var(--sage);
+      border-color: var(--sage);
+      color: #ffffff;
+    }
+
+    .btn.sage:hover:not(:disabled) {
+      background: #3d6549;
+      border-color: #3d6549;
+    }
+
+    @media (max-width: 640px) {
+      .widget { padding: 15px 14px; }
+      .code-line { font-size: 11.75px; }
+      .ln { width: 32px; padding-right: 8px; }
+      .challenge-bar { padding: 9px 12px; }
+      .prompt-hint { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="widget" id="widget-root">
+    <div class="header">
+      <div>
+        <div class="eyebrow">Diagnostic Lab · Click the Buggy Line</div>
+        <div class="title">Spot the Bug: 3 Classic GPU Kernel Failures</div>
+        <div class="subtitle">Inspect each kernel and click directly on the line responsible for the slowdown, race condition, or crash.</div>
+      </div>
+      <div class="progress-wrap">
+        <span class="progress-text" id="progress-text">Challenge 1 of 3</span>
+        <div class="step-dots" id="step-dots">
+          <button class="step-dot active" data-idx="0">1</button>
+          <button class="step-dot" data-idx="1">2</button>
+          <button class="step-dot" data-idx="2">3</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="challenge-bar">
+      <div class="challenge-title-group">
+        <span class="tag tag-amber" id="ch-tag">CUDA · Coalescing</span>
+        <span class="challenge-name" id="ch-title">The 4× Slower Load</span>
+      </div>
+      <span class="prompt-hint">Click any line of code to evaluate</span>
+    </div>
+
+    <div class="context-box" id="ch-context"></div>
+
+    <div class="code-wrap" id="code-wrap" role="list"></div>
+
+    <div class="feedback" id="feedback" aria-live="polite">
+      <div class="feedback-head">
+        <span class="feedback-status" id="fb-status"></span>
+      </div>
+      <div class="feedback-body" id="fb-body"></div>
+      <div class="diff-box" id="fb-diff" style="display:none;"></div>
+    </div>
+
+    <div class="footer">
+      <div class="footer-left" id="footer-status">Solved: 0 / 3</div>
+      <div class="footer-actions">
+        <button class="btn" id="btn-reveal">Show Answer</button>
+        <button class="btn primary" id="btn-next">Next Challenge →</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const CHALLENGES = [
+        {
+          id: "coalescing",
+          lang: "cuda",
+          tag: "CUDA · Memory Coalescing",
+          tagClass: "tag-amber",
+          title: "Challenge 1: The 4× Slower Load",
+          context:
+            "A simple matrix copy kernel copies an <code>N × N</code> row-major matrix <code>A</code> into <code>B</code> using a 16×16 thread block. It produces the right output, yet profiles at a fraction of HBM bandwidth.",
+          lines: [
+            "__global__ void copy_tile(const float* __restrict__ A,",
+            "                          float* __restrict__ B, int N) {",
+            "    // 16x16 block: threadIdx.x varies fastest within a warp",
+            "    if (threadIdx.x >= N || threadIdx.y >= N) return;",
+            "",
+            "    // Flat index into row-major N x N matrices A and B",
+            "    int idx = threadIdx.x * N + threadIdx.y;",
+            "",
+            "    // Copy element from global memory A to B",
+            "    float val = A[idx];",
+            "    B[idx] = val;",
+            "}",
+          ],
+          buggyLines: [6], // 0-indexed (line 7)
+          primaryBugLine: 6,
+          diffOld: "-    int idx = threadIdx.x * N + threadIdx.y;",
+          diffNew: "+    int idx = threadIdx.y * N + threadIdx.x;",
+          explanation:
+            "Swap <code>threadIdx.x</code> and <code>threadIdx.y</code>. Because <code>threadIdx.x</code> varies across consecutive threads in a warp, multiplying it by <code>N</code> forces strided, uncoalesced HBM reads and writes—wasting most of every 128-byte cache line.",
+          lineHints: {
+            0: "The kernel signature and <code>__restrict__</code> pointer qualifiers are fine—they actually help the compiler assume non-aliasing.",
+            1: "The output pointer and dimension parameter <code>N</code> are standard and bug-free.",
+            2: "That's just a comment—look closely at how <code>threadIdx.x</code> is used to compute the memory address below.",
+            3: "The bounds check prevents out-of-bounds accesses when <code>N &lt; 16</code>. That's good practice, not the bottleneck.",
+            5: "That's the comment above the index calculation—try clicking the statement right underneath it.",
+            8: "That's just a comment above the load/store.",
+            9: "Good instinct—this load is where the stall happens, because of the strided <code>idx</code> computed right above it. Click the line that computes <code>idx</code>!",
+            10: "This store suffers from the exact same uncoalesced <code>idx</code>—click the line above that calculates <code>idx</code>!",
+            11: "The closing brace is fine—check how the flat global memory index <code>idx</code> is computed.",
+          },
+        },
+        {
+          id: "sync",
+          lang: "cuda",
+          tag: "CUDA · Barrier Sync",
+          tagClass: "tag-steel",
+          title: "Challenge 2: The Silent Race Condition",
+          context:
+            "Inside a tiled SMEM GEMM kernel, threads cooperatively load <code>BK × BK</code> tiles into <code>s_A</code> and <code>s_B</code> and accumulate partial products in registers. It sometimes gives the right answer, and randomly returns corrupted numbers.",
+          lines: [
+            "__shared__ float s_A[BK][BK];",
+            "__shared__ float s_B[BK][BK];",
+            "float acc = 0.0f;",
+            "",
+            "for (int k = 0; k < K; k += BK) {",
+            "    // Cooperatively load current K-tile from HBM into SMEM",
+            "    s_A[ty][tx] = A[row * K + (k + tx)];",
+            "    s_B[ty][tx] = B[(k + ty) * N + col];",
+            "    __syncthreads();",
+            "",
+            "    // Multiply-accumulate tile k out of SMEM",
+            "    for (int i = 0; i < BK; ++i) {",
+            "        acc += s_A[ty][i] * s_B[i][tx];",
+            "    }",
+            "}",
+          ],
+          buggyLines: [13, 14], // closing brace of inner loop or k-loop
+          primaryBugLine: 14,
+          diffOld: "     }\n }",
+          diffNew: "     }\n+    __syncthreads();\n }",
+          explanation:
+            "Add <code>__syncthreads();</code> right after the compute loop before the <code>k</code>-loop repeats. Without it, fast warps jump ahead to iteration <code>k + 1</code> and overwrite <code>s_A</code>/<code>s_B</code> in shared memory while slower warps are still reading tile <code>k</code>.",
+          lineHints: {
+            0: "Declaring <code>s_A</code> in <code>__shared__</code> memory is correct.",
+            1: "Declaring <code>s_B</code> in <code>__shared__</code> memory is correct.",
+            2: "Initializing the thread-private register accumulator <code>acc</code> to <code>0.0f</code> is right.",
+            4: "Stepping <code>k</code> from <code>0</code> to <code>K</code> by <code>BK</code> is the standard tiled GEMM outer loop—look at what happens when one warp finishes an iteration before another.",
+            5: "That's a comment. Trace what happens at the end of the <code>k</code>-loop when warps run at different speeds.",
+            6: "This load is coalesced (<code>tx</code> varies fastest along columns of <code>A</code>). The bug isn't the load indexing itself, it's synchronization.",
+            7: "This load is also coalesced (<code>col</code> increments with <code>tx</code>). Look further down in the loop.",
+            8: "This first <code>__syncthreads()</code> is essential—it ensures all warps finish writing <code>s_A</code> and <code>s_B</code> before anyone reads them. Is one barrier enough?",
+            10: "That's a comment. Look at what happens right after the inner compute loop finishes.",
+            11: "Looping <code>i</code> from <code>0</code> to <code>BK</code> is fine.",
+            12: "The SMEM multiply-accumulate indexing <code>s_A[ty][i] * s_B[i][tx]</code> is mathematically exact. Think about what happens right after this loop ends.",
+          },
+        },
+        {
+          id: "mask",
+          lang: "python",
+          tag: "Triton · Boundary Masking",
+          tagClass: "tag-amber",
+          title: "Challenge 3: The Edge-Case Crash",
+          context:
+            "A block-level Triton GEMM inner loop works cleanly on <code>1024 × 1024</code> matrices, but throws an illegal memory access (or produces NaN/garbage) when <code>M</code>, <code>N</code>, or <code>K</code> isn't a multiple of <code>BM</code>, <code>BN</code>, or <code>BK</code>.",
+          lines: [
+            "offs_m = pid_m * BM + tl.arange(0, BM)",
+            "offs_n = pid_n * BN + tl.arange(0, BN)",
+            "offs_k = tl.arange(0, BK)",
+            "",
+            "a_ptrs = A_ptr + offs_m[:, None] * stride_am + offs_k[None, :] * stride_ak",
+            "b_ptrs = B_ptr + offs_k[:, None] * stride_bk + offs_n[None, :] * stride_bn",
+            "acc = tl.zeros((BM, BN), dtype=tl.float32)",
+            "",
+            "for k in range(0, K, BK):",
+            "    a = tl.load(a_ptrs)",
+            "    b = tl.load(b_ptrs, mask=(k + offs_k[:, None] < K) & (offs_n[None, :] < N), other=0.0)",
+            "    acc = tl.dot(a, b, acc)",
+            "    a_ptrs += BK * stride_ak",
+            "    b_ptrs += BK * stride_bk",
+          ],
+          buggyLines: [9], // line 10: a = tl.load(a_ptrs)
+          primaryBugLine: 9,
+          diffOld: "-    a = tl.load(a_ptrs)",
+          diffNew: "+    a = tl.load(a_ptrs, mask=(offs_m[:, None] < M) & (k + offs_k[None, :] < K), other=0.0)",
+          explanation:
+            "Add <code>mask=(offs_m[:, None] &lt; M) &amp; (k + offs_k[None, :] &lt; K), other=0.0</code>. Without boundary masking, edge tiles read past the end of <code>A</code> in HBM—triggering illegal memory accesses or accumulating uninitialized garbage into <code>C</code>.",
+          lineHints: {
+            0: "Computing the row offset vector <code>offs_m</code> for this program block is standard Triton.",
+            1: "Computing the column offset vector <code>offs_n</code> for this program block is correct.",
+            2: "Creating the <code>0..BK-1</code> tile offset vector is fine.",
+            4: "Constructing the 2D pointer block <code>a_ptrs</code> is safe—pointers only cause a fault when dereferenced by a load!",
+            5: "Constructing <code>b_ptrs</code> is safe; check how those pointers are actually loaded inside the loop.",
+            6: "Zero-initializing the FP32 accumulator tile <code>acc</code> is standard and safe.",
+            8: "Iterating <code>k</code> in steps of <code>BK</code> is right—the issue is what happens on the final partial tile inside the loop.",
+            10: "Look closely: <code>b = tl.load(...)</code> already passes both <code>mask=...</code> and <code>other=0.0</code>! Compare it with the line right above it.",
+            11: "<code>tl.dot(a, b, acc)</code> is fine as long as out-of-bounds lanes in <code>a</code> and <code>b</code> were zero-filled during loading.",
+            12: "Advancing <code>a_ptrs</code> by <code>BK * stride_ak</code> is correct.",
+            13: "Advancing <code>b_ptrs</code> by <code>BK * stride_bk</code> is correct.",
+          },
+        },
+      ];
+
+      let currentIdx = 0;
+      const solvedSet = new Set();
+      let lastClickedLine = null;
+      let isCurrentSolved = false;
+
+      const escapeHtml = (s) =>
+        s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+      function highlightLine(raw, lang) {
+        const escaped = escapeHtml(raw);
+        // Handle single-line comments first
+        const cmToken = lang === "python" ? "#" : "//";
+        const cmIdx = escaped.indexOf(cmToken);
+        let codePart = cmIdx >= 0 ? escaped.slice(0, cmIdx) : escaped;
+        const cmPart = cmIdx >= 0 ? `<span class="tok-cm">${escaped.slice(cmIdx)}</span>` : "";
+
+        if (lang === "python") {
+          codePart = codePart
+            .replace(/\b(for|in|range|None)\b/g, '<span class="tok-kw">$1</span>')
+            .replace(/\b(tl\.(?:arange|zeros|load|dot|float32))\b/g, '<span class="tok-fn">$1</span>')
+            .replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
+        } else {
+          codePart = codePart
+            .replace(/\b(__global__|__shared__|__restrict__|void|const|float|int|if|return|for)\b/g, '<span class="tok-kw">$1</span>')
+            .replace(/\b(__syncthreads|threadIdx|blockIdx|blockDim)\b/g, '<span class="tok-fn">$1</span>')
+            .replace(/\b(\d+(?:\.\d+)?f?)\b/g, '<span class="tok-num">$1</span>');
+        }
+        return codePart + cmPart;
+      }
+
+      function notifyHeight() {
+        if (window.parent && window.parent !== window) {
+          const h = document.getElementById("widget-root").offsetHeight + 2;
+          window.parent.postMessage({ type: "embed-height", src: "embeds/spot-the-bug.html", height: h }, "*");
+        }
+      }
+
+      function renderChallenge() {
+        const ch = CHALLENGES[currentIdx];
+        isCurrentSolved = solvedSet.has(ch.id);
+        lastClickedLine = isCurrentSolved ? ch.primaryBugLine : null;
+
+        document.getElementById("progress-text").textContent = `Challenge ${currentIdx + 1} of ${CHALLENGES.length}`;
+        const tagEl = document.getElementById("ch-tag");
+        tagEl.textContent = ch.tag;
+        tagEl.className = `tag ${ch.tagClass}`;
+        document.getElementById("ch-title").textContent = ch.title;
+        document.getElementById("ch-context").innerHTML = ch.context;
+
+        // Update step dots
+        document.querySelectorAll(".step-dot").forEach((dot, i) => {
+          dot.classList.toggle("active", i === currentIdx);
+          const solved = solvedSet.has(CHALLENGES[i].id);
+          dot.classList.toggle("solved", solved);
+          dot.textContent = solved ? `${i + 1} ✓` : `${i + 1}`;
+        });
+
+        renderCodeLines();
+
+        if (isCurrentSolved) {
+          showSuccess(ch, false);
+        } else {
+          hideFeedback();
+        }
+
+        updateFooter();
+        setTimeout(notifyHeight, 20);
+      }
+
+      function renderCodeLines() {
+        const ch = CHALLENGES[currentIdx];
+        const wrap = document.getElementById("code-wrap");
+        wrap.innerHTML = "";
+
+        ch.lines.forEach((raw, idx) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "code-line";
+          const isBlank = raw.trim() === "";
+          if (isBlank) btn.classList.add("is-blank");
+
+          let badgeHtml = "";
+          if (isCurrentSolved && idx === ch.primaryBugLine) {
+            btn.classList.add("correct");
+            badgeHtml = `<span class="line-pill ok">BUG LINE</span>`;
+          } else if (!isCurrentSolved && lastClickedLine === idx) {
+            btn.classList.add("wrong");
+            badgeHtml = `<span class="line-pill err">OK LINE</span>`;
+          }
+
+          btn.innerHTML =
+            `<span class="ln">${idx + 1}</span>` +
+            `<span class="code-text">${isBlank ? " " : highlightLine(raw, ch.lang)}</span>` +
+            badgeHtml;
+
+          if (!isBlank) {
+            btn.addEventListener("click", () => handleLineClick(idx));
+          }
+          wrap.appendChild(btn);
+        });
+      }
+
+      function handleLineClick(idx) {
+        const ch = CHALLENGES[currentIdx];
+        if (ch.buggyLines.includes(idx)) {
+          solvedSet.add(ch.id);
+          isCurrentSolved = true;
+          lastClickedLine = ch.primaryBugLine;
+          renderCodeLines();
+          showSuccess(ch, false);
+          updateStepDots();
+          updateFooter();
+          setTimeout(notifyHeight, 20);
+        } else if (!isCurrentSolved) {
+          lastClickedLine = idx;
+          renderCodeLines();
+          showWrong(ch, idx);
+          setTimeout(notifyHeight, 20);
+        }
+      }
+
+      function showWrong(ch, idx) {
+        const fb = document.getElementById("feedback");
+        fb.className = "feedback visible state-wrong";
+        document.getElementById("fb-status").textContent = `Line ${idx + 1} looks fine — try another line`;
+        document.getElementById("fb-body").innerHTML =
+          ch.lineHints[idx] || "That line isn't the root cause of the bug—keep looking!";
+        document.getElementById("fb-diff").style.display = "none";
+      }
+
+      function showSuccess(ch, wasRevealed) {
+        const fb = document.getElementById("feedback");
+        fb.className = "feedback visible state-correct";
+        document.getElementById("fb-status").textContent = wasRevealed
+          ? `Answer (Line ${ch.primaryBugLine + 1})`
+          : `✓ Spot on! Bug found on Line ${ch.primaryBugLine + 1}`;
+        document.getElementById("fb-body").innerHTML = ch.explanation;
+
+        const diffEl = document.getElementById("fb-diff");
+        const oldRows = ch.diffOld
+          .split("\n")
+          .map((l) => `<div class="diff-row ${l.startsWith("-") ? "diff-del" : ""}">${escapeHtml(l)}</div>`)
+          .join("");
+        const newRows = ch.diffNew
+          .split("\n")
+          .map((l) => `<div class="diff-row ${l.startsWith("+") ? "diff-add" : ""}">${escapeHtml(l)}</div>`)
+          .join("");
+        diffEl.innerHTML = oldRows + newRows;
+        diffEl.style.display = "block";
+      }
+
+      function hideFeedback() {
+        const fb = document.getElementById("feedback");
+        fb.className = "feedback";
+      }
+
+      function updateStepDots() {
+        document.querySelectorAll(".step-dot").forEach((dot, i) => {
+          dot.classList.toggle("active", i === currentIdx);
+          const solved = solvedSet.has(CHALLENGES[i].id);
+          dot.classList.toggle("solved", solved);
+          dot.textContent = solved ? `${i + 1} ✓` : `${i + 1}`;
+        });
+      }
+
+      function updateFooter() {
+        document.getElementById("footer-status").textContent =
+          solvedSet.size === CHALLENGES.length
+            ? "All 3 challenges diagnosed ✓"
+            : `Solved: ${solvedSet.size} / ${CHALLENGES.length}`;
+
+        const revealBtn = document.getElementById("btn-reveal");
+        revealBtn.disabled = isCurrentSolved;
+
+        const nextBtn = document.getElementById("btn-next");
+        if (currentIdx < CHALLENGES.length - 1) {
+          nextBtn.textContent = "Next Challenge →";
+          nextBtn.className = isCurrentSolved ? "btn sage" : "btn primary";
+        } else {
+          nextBtn.textContent = "Back to Challenge 1";
+          nextBtn.className = "btn";
+        }
+      }
+
+      document.querySelectorAll(".step-dot").forEach((dot) => {
+        dot.addEventListener("click", () => {
+          currentIdx = Number(dot.dataset.idx);
+          renderChallenge();
+        });
+      });
+
+      document.getElementById("btn-reveal").addEventListener("click", () => {
+        const ch = CHALLENGES[currentIdx];
+        solvedSet.add(ch.id);
+        isCurrentSolved = true;
+        lastClickedLine = ch.primaryBugLine;
+        renderCodeLines();
+        showSuccess(ch, true);
+        updateStepDots();
+        updateFooter();
+        setTimeout(notifyHeight, 20);
+      });
+
+      document.getElementById("btn-next").addEventListener("click", () => {
+        currentIdx = (currentIdx + 1) % CHALLENGES.length;
+        renderChallenge();
+      });
+
+      window.addEventListener("resize", () => setTimeout(notifyHeight, 20));
+
+      renderChallenge();
+      setTimeout(notifyHeight, 60);
+    })();
+  </script>
+</body>
+</html>

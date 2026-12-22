@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tiled GEMM in CUDA, Triton &amp; Pallas</title>
+  <style>
+    :root {
+      --bg: #faf8f4;
+      --bg-header: #f2efe9;
+      --bg-code: #ffffff;
+      --border: #e2dfd7;
+      --ink: #1e293b;
+      --muted: #64748b;
+
+      --sage: #4d7c5b;
+      --sage-soft: #e8f1eb;
+      --terra: #b85343;
+      --terra-soft: #f7e8e6;
+      --amber: #c2843a;
+      --amber-soft: #f9f0e1;
+      --steel: #3b6998;
+      --steel-soft: #e7eff6;
+
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+      --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      background: transparent;
+      color: var(--ink);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .widget {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px 22px 18px;
+      max-width: 920px;
+      margin: 0 auto;
+    }
+
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .eyebrow {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--steel);
+      margin-bottom: 3px;
+    }
+
+    .title {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+      line-height: 1.3;
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 3px;
+      line-height: 1.45;
+    }
+
+    /* Step legend pills */
+    .step-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .legend-pill {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+    }
+
+    .lp-1 { background: var(--steel-soft); color: var(--steel); border-color: rgba(59, 105, 152, 0.22); }
+    .lp-2 { background: var(--amber-soft); color: #956122; border-color: rgba(194, 132, 58, 0.28); }
+    .lp-3 { background: var(--terra-soft); color: var(--terra); border-color: rgba(184, 83, 67, 0.25); }
+    .lp-4 { background: var(--sage-soft); color: var(--sage); border-color: rgba(77, 124, 91, 0.28); }
+
+    /* Tab bar */
+    .tab-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: var(--bg-header);
+      border: 1px solid var(--border);
+      border-bottom: none;
+      border-radius: 8px 8px 0 0;
+      padding: 6px 10px 6px 8px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--sans);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .tab-btn:hover {
+      color: var(--ink);
+      background: rgba(255, 255, 255, 0.65);
+    }
+
+    .tab-btn.active {
+      background: var(--steel);
+      color: #ffffff;
+      border-color: var(--steel);
+    }
+
+    .copy-btn {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .copy-btn:hover {
+      background: var(--bg);
+      border-color: #cfc9bc;
+    }
+
+    .copy-btn.copied {
+      background: var(--sage-soft);
+      border-color: rgba(77, 124, 91, 0.4);
+      color: var(--sage);
+    }
+
+    /* Mental model strip */
+    .model-bar {
+      background: #fdfcf9;
+      border-left: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      padding: 9px 14px;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .model-bar strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .model-bar code {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--bg-header);
+      padding: 1px 5px;
+      border-radius: 3px;
+      color: var(--ink);
+    }
+
+    /* Code viewport */
+    .code-wrap {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-top: none;
+      border-radius: 0 0 8px 8px;
+      overflow-x: auto;
+      padding: 10px 0;
+    }
+
+    .code-row {
+      display: flex;
+      align-items: baseline;
+      min-width: max-content;
+      font-family: var(--mono);
+      font-size: 12.6px;
+      line-height: 1.66;
+      padding: 0 14px 0 0;
+    }
+
+    .code-row.step-1 { background: rgba(231, 239, 246, 0.42); }
+    .code-row.step-2 { background: rgba(249, 240, 225, 0.48); }
+    .code-row.step-3 { background: rgba(247, 232, 230, 0.42); }
+    .code-row.step-4 { background: rgba(232, 241, 235, 0.48); }
+
+    .ln {
+      display: inline-block;
+      width: 38px;
+      padding-right: 12px;
+      text-align: right;
+      color: #94a3b8;
+      user-select: none;
+      flex-shrink: 0;
+      font-size: 11.5px;
+    }
+
+    .code-text {
+      white-space: pre;
+    }
+
+    /* Syntax tokens */
+    .tok-kw { color: var(--steel); font-weight: 600; }
+    .tok-fn { color: #8c5319; }
+    .tok-cm { color: #7c899b; font-style: italic; }
+    .tok-num { color: var(--sage); }
+
+    .cm-step-1 { color: var(--steel); font-weight: 700; font-style: normal; }
+    .cm-step-2 { color: #956122; font-weight: 700; font-style: normal; }
+    .cm-step-3 { color: var(--terra); font-weight: 700; font-style: normal; }
+    .cm-step-4 { color: var(--sage); font-weight: 700; font-style: normal; }
+
+    @media (max-width: 640px) {
+      .widget { padding: 15px 14px; }
+      .code-row { font-size: 11.6px; }
+      .ln { width: 30px; padding-right: 8px; }
+      .tab-btn { font-size: 12px; padding: 5px 9px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="widget" id="widget-root">
+    <div class="header">
+      <div>
+        <div class="eyebrow">Reference Cheat Sheet · 1 Algorithm, 3 Dialects</div>
+        <div class="title">Tiled GEMM Inner Loop: CUDA vs. Triton vs. Pallas</div>
+        <div class="subtitle">Switch tabs to see how the exact same 4 hardware steps map from thread-level CUDA to block-level Triton and explicit TPU Pallas.</div>
+      </div>
+    </div>
+
+    <div class="step-legend">
+      <span class="legend-pill lp-1">1. Tile coords</span>
+      <span class="legend-pill lp-2">2. HBM → scratchpad</span>
+      <span class="legend-pill lp-3">3. Sync</span>
+      <span class="legend-pill lp-4">4. MMA / Accumulate</span>
+    </div>
+
+    <div class="tab-bar">
+      <div class="tabs" role="tablist">
+        <button class="tab-btn active" role="tab" aria-selected="true" data-tab="cuda">CUDA C++ (SMEM + Reg)</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="triton">OpenAI Triton</button>
+        <button class="tab-btn" role="tab" aria-selected="false" data-tab="pallas">JAX Pallas (TPU)</button>
+      </div>
+      <button class="copy-btn" id="btn-copy" type="button">Copy</button>
+    </div>
+
+    <div class="model-bar" id="model-bar"></div>
+
+    <div class="code-wrap" id="code-wrap"></div>
+  </div>
+
+  <script>
+    (() => {
+      const TABS = {
+        cuda: {
+          lang: "cpp",
+          model:
+            "<strong>Thread-level mental model:</strong> You manually assign each thread's coordinates, stage tiles into <code>__shared__</code> memory, insert both <code>__syncthreads()</code> barriers, and accumulate a <code>TM × TN</code> register patch.",
+          code: [
+            "// 1. Tile coords — CTA block + thread register patch",
+            "__shared__ float As[BK][BM], Bs[BK][BN];",
+            "int tx = threadIdx.x, ty = threadIdx.y;",
+            "int block_row = blockIdx.y * BM, block_col = blockIdx.x * BN;",
+            "float acc[TM][TN] = {0.0f}, a_frag[TM], b_frag[TN];",
+            "",
+            "for (int k = 0; k < K; k += BK) {",
+            "    // 2. HBM -> SMEM — coalesced cooperative tile load",
+            "    load_tile_to_smem(As, A, block_row, k, K);",
+            "    load_tile_to_smem(Bs, B, k, block_col, N);",
+            "",
+            "    // 3. Sync — wait until all warps finish writing SMEM",
+            "    __syncthreads();",
+            "",
+            "    // 4. MMA / Accumulate — SMEM -> Registers outer product",
+            "    for (int i = 0; i < BK; ++i) {",
+            "        for (int m = 0; m < TM; ++m) a_frag[m] = As[i][ty * TM + m];",
+            "        for (int n = 0; n < TN; ++n) b_frag[n] = Bs[i][tx * TN + n];",
+            "        for (int m = 0; m < TM; ++m)",
+            "            for (int n = 0; n < TN; ++n)",
+            "                acc[m][n] = fmaf(a_frag[m], b_frag[n], acc[m][n]);",
+            "    }",
+            "",
+            "    // 3. Sync — finish reading tile k before overwriting SMEM",
+            "    __syncthreads();",
+            "}",
+          ],
+        },
+        triton: {
+          lang: "python",
+          model:
+            "<strong>Block-level mental model:</strong> You program a whole <code>BM × BN</code> tile at once. Triton compiles <code>tl.load</code> and <code>tl.dot</code> into SMEM staging, XOR swizzling, barriers, and Tensor Core instructions automatically.",
+          code: [
+            "# 1. Tile coords — program IDs + 1D block offset vectors",
+            "pid_m, pid_n = tl.program_id(0), tl.program_id(1)",
+            "offs_m = pid_m * BM + tl.arange(0, BM)",
+            "offs_n = pid_n * BN + tl.arange(0, BN)",
+            "offs_k = tl.arange(0, BK)",
+            "a_ptrs = A_ptr + offs_m[:, None] * stride_am + offs_k[None, :] * stride_ak",
+            "b_ptrs = B_ptr + offs_k[:, None] * stride_bk + offs_n[None, :] * stride_bn",
+            "acc = tl.zeros((BM, BN), dtype=tl.float32)",
+            "",
+            "for k in range(0, K, BK):",
+            "    # 2. HBM -> SMEM — masked block loads (compiler stages in SRAM)",
+            "    a_mask = (offs_m[:, None] < M) & (k + offs_k[None, :] < K)",
+            "    b_mask = (k + offs_k[:, None] < K) & (offs_n[None, :] < N)",
+            "    a = tl.load(a_ptrs, mask=a_mask, other=0.0)",
+            "    b = tl.load(b_ptrs, mask=b_mask, other=0.0)",
+            "",
+            "    # 3. Sync — implicit (Triton inserts barriers & pipelining)",
+            "",
+            "    # 4. MMA / Accumulate — block-level Tensor Core dot product",
+            "    acc = tl.dot(a, b, acc)",
+            "",
+            "    a_ptrs += BK * stride_ak",
+            "    b_ptrs += BK * stride_bk",
+          ],
+        },
+        pallas: {
+          lang: "python",
+          model:
+            "<strong>Explicit TPU mental model:</strong> <code>pl.pallas_call</code> launches a 3D <code>grid=(M//BM, N//BN, K//BK)</code> with <code>dimension_semantics=(\"parallel\", \"parallel\", \"arbitrary\")</code>. <code>pl.BlockSpec</code> streams HBM tiles into VMEM via async DMA, and <code>jax.lax.dot_general</code> accumulates in FP32 on the MXU—zero thread indices or <code>__syncthreads()</code>.",
+          code: [
+            "def matmul_kernel(a_ref, b_ref, c_ref):",
+            "    # 1. Tile coords — BlockSpec already sliced this program's VMEM tile",
+            "    #    (no threadIdx / blockIdx; program_id(2) is the K step)",
+            "",
+            "    # 2. HBM -> VMEM — async DMA filled a_ref / b_ref before entry",
+            "",
+            "    # 3. Sync — implicit DMA wait; no __syncthreads()",
+            "",
+            "    # 4. MMA / Accumulate — MXU dot, FP32 accumulator",
+            "    @pl.when(pl.program_id(2) == 0)",
+            "    def _():",
+            "        c_ref[...] = jnp.zeros_like(c_ref)",
+            "    c_ref[...] += jax.lax.dot_general(",
+            "        a_ref[...], b_ref[...],",
+            "        (((1,), (0,)), ((), ())),",
+            "        preferred_element_type=jnp.float32,",
+            "    )",
+            "",
+            "pl.pallas_call(",
+            "    matmul_kernel,",
+            "    grid=(M // BM, N // BN, K // BK),",
+            "    in_specs=[",
+            "        pl.BlockSpec((BM, BK), lambda i, j, k: (i, k)),",
+            "        pl.BlockSpec((BK, BN), lambda i, j, k: (k, j)),",
+            "    ],",
+            "    out_specs=pl.BlockSpec((BM, BN), lambda i, j, k: (i, j)),",
+            "    out_shape=jax.ShapeDtypeStruct((M, N), jnp.float32),",
+            "    compiler_params=pltpu.CompilerParams(",
+            "        dimension_semantics=(\"parallel\", \"parallel\", \"arbitrary\"),",
+            "    ),",
+            ")(A, B)",
+          ],
+        },
+      };
+
+      let activeTab = "cuda";
+
+      const escapeHtml = (s) =>
+        s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+      function getStepClass(raw) {
+        const t = raw.trim();
+        if (/^(\/\/|#)\s*1\./.test(t)) return 1;
+        if (/^(\/\/|#)\s*2\./.test(t)) return 2;
+        if (/^(\/\/|#)\s*3\./.test(t)) return 3;
+        if (/^(\/\/|#)\s*4\./.test(t)) return 4;
+        return 0;
+      }
+
+      function highlightLine(raw, lang) {
+        const escaped = escapeHtml(raw);
+        const cmToken = lang === "python" ? "#" : "//";
+        const cmIdx = escaped.indexOf(cmToken);
+        let codePart = cmIdx >= 0 ? escaped.slice(0, cmIdx) : escaped;
+        const stepNum = getStepClass(raw);
+        const cmClass = stepNum ? `cm-step-${stepNum}` : "tok-cm";
+        const cmPart = cmIdx >= 0 ? `<span class="${cmClass}">${escaped.slice(cmIdx)}</span>` : "";
+
+        if (lang === "python") {
+          codePart = codePart
+            .replace(/\b(for|in|range|None|def|lambda)\b/g, '<span class="tok-kw">$1</span>')
+            .replace(
+              /\b(tl\.(?:program_id|arange|zeros|load|dot|float32)|pl\.(?:when|program_id|pallas_call|BlockSpec)|jax\.(?:lax\.dot_general|ShapeDtypeStruct)|jnp\.(?:zeros_like|float32)|pltpu\.CompilerParams)\b/g,
+              '<span class="tok-fn">$1</span>'
+            )
+            .replace(/\b(\d+(?:\.\d+)?)\b/g, '<span class="tok-num">$1</span>');
+        } else {
+          codePart = codePart
+            .replace(/\b(__shared__|float|int|for|auto|Tensor|Int)\b/g, '<span class="tok-kw">$1</span>')
+            .replace(
+              /\b(__syncthreads|fmaf|load_tile_to_smem|make_tensor|make_gmem_ptr|make_smem_ptr|make_shape|make_stride|make_coord|local_tile|get_slice|partition_S|partition_D|partition_A|partition_B|make_fragment_C|clear|copy|cp_async_fence|cp_async_wait|gemm|size|threadIdx|blockIdx)\b/g,
+              '<span class="tok-fn">$1</span>'
+            )
+            .replace(/\b(\d+(?:\.\d+)?f?)\b/g, '<span class="tok-num">$1</span>');
+        }
+        return codePart + cmPart;
+      }
+
+      function notifyHeight() {
+        if (window.parent && window.parent !== window) {
+          const h = document.getElementById("widget-root").offsetHeight + 2;
+          window.parent.postMessage({ type: "embed-height", src: "embeds/gemm-dialects.html", height: h }, "*");
+        }
+      }
+
+      function renderTab() {
+        const tab = TABS[activeTab];
+        document.getElementById("model-bar").innerHTML = tab.model;
+
+        const wrap = document.getElementById("code-wrap");
+        wrap.innerHTML = tab.code
+          .map((line, i) => {
+            const stepNum = getStepClass(line);
+            const rowCls = stepNum ? `code-row step-${stepNum}` : "code-row";
+            const content = line.trim() === "" ? " " : highlightLine(line, tab.lang);
+            return `<div class="${rowCls}"><span class="ln">${i + 1}</span><span class="code-text">${content}</span></div>`;
+          })
+          .join("");
+
+        document.querySelectorAll(".tab-btn").forEach((btn) => {
+          const isActive = btn.dataset.tab === activeTab;
+          btn.classList.toggle("active", isActive);
+          btn.setAttribute("aria-selected", String(isActive));
+        });
+
+        setTimeout(notifyHeight, 20);
+      }
+
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          activeTab = btn.dataset.tab;
+          renderTab();
+        });
+      });
+
+      const copyBtn = document.getElementById("btn-copy");
+      let copyTimer = null;
+      copyBtn.addEventListener("click", async () => {
+        const text = TABS[activeTab].code.join("\n");
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          document.body.removeChild(ta);
+        }
+        copyBtn.textContent = "Copied ✓";
+        copyBtn.classList.add("copied");
+        clearTimeout(copyTimer);
+        copyTimer = setTimeout(() => {
+          copyBtn.textContent = "Copy";
+          copyBtn.classList.remove("copied");
+        }, 1600);
+      });
+
+      window.addEventListener("resize", () => setTimeout(notifyHeight, 20));
+
+      renderTab();
+      setTimeout(notifyHeight, 60);
+    })();
+  </script>
+</body>
+</html>

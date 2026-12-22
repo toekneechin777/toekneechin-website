@@ -477,7 +477,7 @@
         </div>
       </div>
       <label class="analogy-toggle" title="Switch labels between pure GPU terms and Overcooked kitchen metaphors">
-        <input type="checkbox" id="toggle-analogy" checked />
+        <input type="checkbox" id="toggle-analogy" />
         <span class="toggle-track"><span class="toggle-thumb"></span></span>
         <span>Overcooked analogy</span>
       </label>
@@ -593,7 +593,7 @@
       const GRID_N = 4;
       const K_TILES = 4; // K = 32, BK = 8
 
-      let useAnalogy = true;
+      let useAnalogy = false;
 
       const canvas = document.getElementById("flow-canvas");
       const fctx = canvas.getContext("2d");
